@@ -139,7 +139,6 @@ Notes:
 ### 6.2 Encrypted In-App Storage (All Users)
 - All delivered files are stored as encrypted in-app blobs.
 - Applies to Standard, Contributor, Professor, Moderator, and Admin users.
-- Web uses browser-private encrypted storage wrapper.
 - Mobile uses internal app storage with encryption.
 
 ### 6.3 Screenshots

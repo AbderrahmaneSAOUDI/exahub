@@ -1,4 +1,4 @@
-# Project Overview — ExaHub (Exam Archive)
+# Project Overview — ExaHub
 
 > **Document Version:** 1.0 — Greenfield Build
 > **Source of Truth:** `exahub_description.md` v1.0
@@ -8,7 +8,7 @@
 
 ## 1. Core Purpose
 
-**ExaHub** is a free, community-powered mobile and web application that centralizes past university exam papers in one organized, searchable, always-available platform. Students browse, filter, and download exam papers from previous years and semesters. The platform is sustained by student contributions — users who upload approved exams unlock additional features, creating a self-reinforcing contribution loop.
+**ExaHub** is a free, community-powered mobile application that centralizes past university exam papers in one organized, searchable, always-available platform. Students browse, filter, and download exam papers from previous years and semesters. The platform is sustained by student contributions — users who upload approved exams unlock additional features, creating a self-reinforcing contribution loop.
 
 **Intent:** Built as **sadaqa jariya** — an ongoing charitable act intended to benefit students continuously.
 
@@ -21,7 +21,7 @@
 Algerian university students waste significant exam-preparation time searching for past papers across scattered, unreliable sources:
 
 | Source | Problem |
-|---|---|
+| --- | --- |
 | Telegram links | Expire or go dead within weeks |
 | Telegram group threads | Fragmented, unsearchable, buried in noise |
 | Senior students | May be unreachable, slow, or graduated |
@@ -36,7 +36,7 @@ Algerian university students waste significant exam-preparation time searching f
 ### Expansion Phases
 
 | Phase | Target | Trigger to Expand |
-|---|---|---|
+| --- | --- | --- |
 | **Alpha** | CS students, University of Ghardaia | Launch |
 | **Beta** | All departments, University of Ghardaia | Alpha is self-sustaining without founder |
 | **Phase 3** | All Algerian universities | Ghardaia model fully replicated |
@@ -57,8 +57,8 @@ Algerian university students waste significant exam-preparation time searching f
 ## 4. Technology Stack
 
 | Layer | Technology | Rationale |
-|---|---|---|
-| **Frontend** | Flutter (Web + Mobile) | Cross-platform single codebase, offline-capable, budget-device friendly |
+| --- | --- | --- |
+| **Frontend** | Flutter (Android Mobile) | Cross-platform single codebase, offline-capable, budget-device friendly |
 | **Authentication** | Firebase Authentication | Free-tier friendly, Google + Email/Password at MVP |
 | **Database** | Cloud Firestore | Lightweight metadata store, aggressive client-side caching |
 | **File Storage** | Google Drive API (2TB account) | Bypasses Firebase Storage 1GB/10GB limits entirely |
@@ -74,7 +74,7 @@ Firebase Storage free tier: **1GB storage, 10GB/month downloads**. At 200+ PDF e
 
 ## 5. Architecture Flow
 
-```
+```text
 User opens app
     → Firebase Auth verifies session
     → Firestore fetches exam metadata (no file transfer yet)
@@ -82,9 +82,9 @@ User opens app
     → User requests download
     → App fetches file via Google Drive API using stored Drive link
     → File delivered:
-        - All Users → encrypted and cached inside the app internal storage
-        - Standard User → increments downloadCount (blocked after 10)
-        - Contributor/Mod/Prof → unlimited downloads
+        - All Users → encrypted and cached inside the app internal cache; downloadCount always increments (for stats)
+        - Standard User → blocked after 10 downloads
+        - Contributor/Mod/Prof/Admin → unlimited downloads
 ```
 
 ### Key Data Flow Boundaries
@@ -98,7 +98,7 @@ User opens app
 ## 6. Performance Constraints & Targets
 
 | Constraint | Target |
-|---|---|
+| --- | --- |
 | Minimum device RAM | 2GB |
 | Minimum connectivity | 3G |
 | Firestore metadata | Cached locally, stale-while-revalidate |
@@ -111,7 +111,7 @@ User opens app
 ## 7. Access Model Summary
 
 | Feature | Standard User | Contributor User |
-|---|---|---|
+| --- | --- | --- |
 | **Entry** | Email registration | 1 approved upload |
 | **Download limit** | 10 files total | Unlimited |
 | **Download type** | Encrypted in-app cache (10-file cap) | Encrypted in-app cache (unlimited) |
@@ -157,7 +157,7 @@ The 10-file limit creates a natural, non-aggressive incentive. Upload once → b
 ## 10. Anti-Piracy Strategy
 
 | Layer | Mechanism | Effect |
-|---|---|---|
+| --- | --- | --- |
 | **Watermarking** | App name stamped once during upload processing | Leaked files become organic advertising |
 | **Encrypted in-app cache** | Files exist only as encrypted blobs inside the app's internal cache — never as extractable PDFs on the device | Sharing requires screen recording or re-photographing, both low-quality |
 
@@ -172,7 +172,7 @@ The 10-file limit creates a natural, non-aggressive incentive. Upload once → b
 ## 11. Success Metrics (First 4 Weeks Post-Launch)
 
 | Metric | Signal |
-|---|---|
+| --- | --- |
 | Registration count | Genuine demand exists |
 | Downloads per user | Archive is actively used |
 | Upload submissions | Contribution model works |
@@ -183,7 +183,7 @@ The 10-file limit creates a natural, non-aggressive incentive. Upload once → b
 ### The One Number That Matters
 
 > **Contributor conversion rate** — the percentage of Standard users who hit the 10-file limit and upload an exam.
-
+>
 > - Healthy → platform is self-sustaining
 > - Near zero → fundamental product problem
 
@@ -192,7 +192,7 @@ The 10-file limit creates a natural, non-aggressive incentive. Upload once → b
 ## 12. Self-Sustaining Design
 
 | Function | Operator | Founder Required? |
-|---|---|---|
+| --- | --- | --- |
 | New exam uploads | Students (triggered by mod prompt) | No |
 | Post-exam upload prompts | Designated mod via Telegram | No |
 | File approval/rejection | Volunteer moderators | No |
@@ -222,7 +222,7 @@ The 10-file limit creates a natural, non-aggressive incentive. Upload once → b
 ## 14. Internal Classification Tags
 
 | Tag | Scope |
-|---|---|
+| --- | --- |
 | `#auth` | Firebase Auth, user states, role logic, session management |
 | `#data` | Firestore schema, exam/user documents, cache layer |
 | `#api` | Google Drive API, file delivery, upload pipeline |
@@ -232,4 +232,3 @@ The 10-file limit creates a natural, non-aggressive incentive. Upload once → b
 | `#infra` | Environment config, secrets, build tooling |
 | `#logic` | Download guard, role transitions, business rules |
 | `#testing` | Unit, widget, and integration tests |
-| `#web` | Web-specific concerns (CORS, browser storage, no filesystem) |

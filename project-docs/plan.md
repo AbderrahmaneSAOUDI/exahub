@@ -13,10 +13,10 @@ All five project-docs were cross-analyzed to extract functional themes and trace
 ### Theme Mapping
 
 | Theme | Source Docs | Cause → Effect Chain |
-|---|---|---|
+| --- | --- | --- |
 | **Auth & Access Control** | `auth-system.md`, `overview.md` | Standard vs. Contributor state controls every browse, download, and moderation decision. If the access guard is client-only, it's bypassable. Must be authoritative server-side. |
 | **Metadata Caching** | `data-integrations.md`, `overview.md` | App targets 2GB RAM / 3G devices. Blank screens on network lag destroy trust. Firestore cache must load-first, sync-second. |
-| **Drive Delivery Boundary** | `config-and-env.md` | Google Drive is the source. Watermark ONCE on upload. A server boundary is mandatory for web. |
+| **Drive Delivery Boundary** | `config-and-env.md` | Google Drive is the source. Watermark ONCE on upload. A server boundary may be used. |
 | **Upload & Moderation** | `data-integrations.md` | Folders structured `/Status/Univ/Spec/Type/file`. Pro/Mod/Admin uploads auto-approve. |
 | **Unified Encryption** | `auth-system.md` | ALL files (streamed or saved) are encrypted blobs in internal storage. |
 | **Scope Control** | `incomplete-features.md` | 10 features are explicitly deferred. The architecture must not accidentally block them, but must not build toward them either. |
@@ -29,7 +29,7 @@ All five project-docs were cross-analyzed to extract functional themes and trace
 
 The Flutter project should follow a **feature-first** folder structure that scales with the MVP screens and keeps domain logic separated from UI.
 
-```
+```text
 lib/
 ├── main.dart                          # App entry point, Firebase init
 ├── app/
@@ -49,7 +49,6 @@ lib/
 │   ├── storage/
 │   │   ├── secure_storage.dart        # Platform-adaptive encrypted storage interface
 │   │   ├── secure_storage_mobile.dart # Mobile implementation (file system + AES)
-│   │   └── secure_storage_web.dart    # Web implementation (IndexedDB / OPFS)
 │   └── utils/
 │       └── validators.dart            # Form validators, PDF checks
 ├── features/
@@ -123,7 +122,7 @@ lib/
 **Riverpod** is the recommended state management solution for ExaHub for these reasons:
 
 | Factor | Why Riverpod |
-|---|---|
+| --- | --- |
 | Compile-time safety | No runtime `ProviderNotFoundException` — catches missing providers at build time |
 | Testability | Providers are testable in isolation with `ProviderContainer` |
 | Scoping | Feature providers stay scoped; no global god-object state |
@@ -133,7 +132,7 @@ lib/
 
 ### 2.2 Provider Architecture
 
-```
+```text
                     ┌─────────────────────────────────────────┐
                     │           App Router / Shell             │
                     │  (reads authStateProvider to decide      │
@@ -165,7 +164,7 @@ lib/
 ### 2.3 Core Providers
 
 | Provider | Type | Source | Consumers |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `authStateProvider` | `StreamProvider<AuthState>` | Firebase Auth stream + Firestore user doc | Router, all screens |
 | `currentUserProvider` | `Provider<UserModel?>` | Derived from `authStateProvider` | Download guard, upload, profile |
 | `examListProvider` | `StreamProvider<List<ExamModel>>` | Firestore `exams` query (approvalStatus == true) | Browse screen |
@@ -242,7 +241,7 @@ class DownloadRequiresAuth extends DownloadPermission {
 
 ### 3.2 Route Guard Logic
 
-```
+```text
 On every navigation:
     │
     ├─ authState == anonymous?
@@ -271,12 +270,11 @@ When a user's `isContributor` field changes (via Firestore listener):
 
 ---
 
-## 4. Web-Specific Storage Integration `#web #media #infra`
 
 ### 4.1 The Platform Problem
 
-| Capability | Mobile (Android/iOS) | Web (Browser) |
-|---|---|---|
+|
+| --- | --- | --- |
 | Private cache storage | ✅ App internal cache sandbox | ❌ No direct sandboxed filesystem |
 | Encrypted storage | ✅ AES encrypted blob in app cache | ⚠️ IndexedDB or OPFS |
 | File invisible to user | ✅ Exists only in app memory/cache | ⚠️ Only in-app database cache |
@@ -307,7 +305,7 @@ abstract class SecureFileStorage {
 
 ### 4.3 Mobile Implementation Strategy
 
-```
+```text
 PDF bytes from server
     → AES-256 encrypt with device-bound key (flutter_secure_storage)
     → Write to app internal cache/sandbox storage as encrypted blob
@@ -316,18 +314,18 @@ PDF bytes from server
     → On app cache clearing: removed automatically / on uninstall
 ```
 
-### 4.4 Web Implementation Strategy
 
-```
+
+```text
 PDF bytes from server
-    → AES-256 encrypt with key stored in IndexedDB (via web crypto API)
+
     → Store encrypted blob in IndexedDB or Origin Private File System (OPFS)
     → File never appears in browser downloads
     → On read: decrypt in memory → render in PDF viewer widget
     → Graceful fallback: if storage unavailable, stream-only mode
 ```
 
-### 4.5 Web Fallback Behavior
+
 
 If the browser cannot provide persistent private storage (e.g., incognito mode, restrictive browser, storage quota exceeded):
 
@@ -335,10 +333,10 @@ If the browser cannot provide persistent private storage (e.g., incognito mode, 
 2. A subtle banner informs: *"Offline viewing is not available in this browser. Files will be streamed instead."*
 3. No functionality is lost — only the offline caching benefit.
 
-### 4.6 Drive API on Web — CORS & Security
+
 
 | Concern | Solution |
-|---|---|
+| --- | --- |
 | Service account in browser | **Never.** All Drive operations go through a server boundary. |
 | CORS on file downloads | Server boundary (Cloud Function) proxies the file with correct CORS headers. |
 | Signed URLs | Server generates short-lived signed URLs; client fetches directly from Drive with the signed URL. |
@@ -346,16 +344,16 @@ If the browser cannot provide persistent private storage (e.g., incognito mode, 
 
 ---
 
-## 5. Server Boundary Design `#api #infra #web`
+## 5. Server Boundary Design `#api #infra`
 
 ### 5.1 Why a Server Boundary Is Required
 
-The spec requires Google Drive API operations that need service account credentials. These credentials **cannot exist in the Flutter web bundle**. A server boundary is mandatory.
+The spec requires Google Drive API operations that need service account credentials. These credentials **cannot exist in the Flutter client bundle**. A server boundary is mandatory.
 
 ### 5.2 Recommended: Firebase Cloud Functions
 
 | Function | Trigger | Purpose |
-|---|---|---|
+| --- | --- | --- |
 | `uploadExam` | HTTPS callable | Receives PDF/image + metadata → watermarks once during upload processing → stores in deep path under `/Pending` or `/Approved` |
 | `approveExam` | HTTPS callable (mod/admin) | Moves file from `/Pending/{...}` to `/Approved/{...}` → updates Firestore atomically → sends notification |
 | `rejectExam` | HTTPS callable (mod/admin) | Moves file from `/Pending/{...}` to `/Rejected/{...}` → deletes Firestore record → sends notification |
@@ -364,7 +362,7 @@ The spec requires Google Drive API operations that need service account credenti
 
 ### 5.3 Function Security
 
-```
+```text
 Every callable function:
     → Verify Firebase ID token (automatic with callable)
     → Check custom claims for moderator-only functions
@@ -376,6 +374,7 @@ Every callable function:
 ### 5.4 Alternative: Cloud Run
 
 If Cloud Functions cold-start latency is unacceptable for file downloads:
+
 - Deploy a lightweight Cloud Run service for file proxying.
 - Cloud Functions handle metadata operations (uploads, approvals).
 - Cloud Run handles streaming delivery with watermarking.
@@ -385,7 +384,7 @@ If Cloud Functions cold-start latency is unacceptable for file downloads:
 ## 6. UX Gaps to Close Before Launch `#ui`
 
 | Gap | Expected Behavior |
-|---|---|
+| --- | --- |
 | Cached browse results | Show immediately on app open, then sync in background. Never a blank screen. |
 | Empty states | Dedicated views for: no exams found, no filter matches, no internet, first-time empty cache. |
 | Limit-reached flow | Feels like a next step, not a dead end. Clear "Upload Now" CTA. Shows remaining count before hitting limit. |
@@ -393,14 +392,13 @@ If Cloud Functions cold-start latency is unacceptable for file downloads:
 | Moderation states | Clear visual distinction for pending, approved, and rejected exams in mod panel. |
 | Offline indicator | Subtle badge when operating on cached data. Not alarming. |
 | Download type indicator | User understands all files are encrypted in-app and counters continue tracking for statistics. |
-| Web download errors | Readable messages for CORS failures, auth errors, and storage quota issues on web. |
 
 ---
 
 ## 7. Backend & Data Layer Action Items `#data #api #infra`
 
 | # | Item | Tags | Priority |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1 | Define Firestore security rules (baseline in `data-integrations.md`) | `#data #auth` | Critical |
 | 2 | Create Cloud Functions for all Drive operations | `#api #infra` | Critical |
 | 3 | Implement atomic approval flow (Drive move + Firestore update + user update) | `#data #api` | Critical |
@@ -418,7 +416,7 @@ If Cloud Functions cold-start latency is unacceptable for file downloads:
 Since this is greenfield, "refactor" means "build correctly from the start":
 
 | # | Principle | Application |
-|---|---|---|
+| --- | --- | --- |
 | 1 | Split `main.dart` immediately | Bootstrap, shell, routing, and feature screens in separate files from day one. |
 | 2 | Repository pattern for all data access | `ExamRepository`, `AuthRepository`, `DownloadRepository` — UI never talks to Firestore directly. |
 | 3 | Platform-adaptive storage | Define interface first, implement per-platform. Don't hardcode mobile assumptions. |
@@ -452,9 +450,7 @@ Since this is greenfield, "refactor" means "build correctly from the start":
 
 ### 9.2 Platform Quality
 
-- [ ] Web: no service account credentials in client bundle
-- [ ] Web: Drive downloads work through server boundary with correct CORS
-- [ ] Web: encrypted storage fallback works (stream-only if storage unavailable)
+- [ ] Client: no service account credentials in client bundle
 - [ ] Mobile: encrypted files exist only inside the app cache (no standalone PDFs on the device)
 - [ ] Offline: cached metadata displays immediately, background sync reconciles
 - [ ] Offline: download count syncs correctly after reconnection
@@ -473,9 +469,8 @@ Since this is greenfield, "refactor" means "build correctly from the start":
 ## 10. Open Decisions Requiring Owner Input
 
 | # | Question | Options | Impact |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1 | **Server boundary technology** | Cloud Functions (simplest) vs. Cloud Run (better for file streaming) vs. hybrid | Affects cold-start latency, file delivery speed, and deployment complexity |
-| 2 | **Web encrypted storage target** | IndexedDB (widely supported) vs. OPFS (newer, better for files) vs. streaming-only on web | Affects Contributor experience on web |
 | 3 | **Download count increment timing** | After completed transfer (safest) vs. on stream open (simpler) | Affects edge cases where transfer fails mid-stream |
 | 4 | **Firestore cache freshness policy** | Time-based TTL vs. version-based vs. Firestore real-time listeners | Affects read costs and data freshness |
 | 5 | **Moderator role mechanism** | Firebase custom claims (more secure) vs. `moderators` Firestore collection (simpler to manage) | Affects admin onboarding workflow |
@@ -489,14 +484,14 @@ Since this is greenfield, "refactor" means "build correctly from the start":
 ### Sprint Sequence
 
 | Sprint | Focus | Deliverable |
-|---|---|---|
+| --- | --- | --- |
 | **Sprint 1** | Firebase setup + Auth + User model | Working login/register → Firestore user document → auth state provider |
 | **Sprint 2** | Browse + Exam model + Caching | Firestore exam queries → cached browse screen with filters |
 | **Sprint 3** | Download system + Guard | Download pipeline → 10-file guard → limit modal → streaming delivery |
 | **Sprint 4** | Upload flow | 9-field form → Drive upload → Firestore record → pending state |
 | **Sprint 5** | Moderation panel | Mod-only access → pending list → approve/reject → atomic state updates |
 | **Sprint 6** | Server boundary + Watermark | Cloud Functions → secure Drive delivery → PDF watermarking |
-| **Sprint 7** | Encrypted storage + Web | Platform-adaptive storage → web fallback → CORS handling |
+| **Sprint 7** | Encrypted storage | Mobile local storage integration |
 | **Sprint 8** | Polish + Notifications + Testing | Push notifications → empty states → error handling → test coverage |
 | **Sprint 9** | Seed data + Pre-launch | Import 200 exams → final QA → distribution preparation |
 

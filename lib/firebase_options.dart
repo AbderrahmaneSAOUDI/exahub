@@ -2,7 +2,7 @@
 // ignore_for_file: type=lint
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kIsWeb, TargetPlatform;
+    show defaultTargetPlatform, TargetPlatform;
 
 /// Default [FirebaseOptions] for use with your Firebase apps.
 ///
@@ -16,9 +16,6 @@ import 'package:flutter/foundation.dart'
 /// ```
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
-    if (kIsWeb) {
-      return web;
-    }
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
         return android;
@@ -48,16 +45,6 @@ class DefaultFirebaseOptions {
         );
     }
   }
-
-  static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyAU3PEPu0nuHMHC4yAnVICxQnThtKsv_Uk',
-    appId: '1:719366508941:web:1d99048e2c3e91044f6dc4',
-    messagingSenderId: '719366508941',
-    projectId: 'exahub-firebase',
-    authDomain: 'exahub-firebase.firebaseapp.com',
-    storageBucket: 'exahub-firebase.firebasestorage.app',
-    measurementId: 'G-WE7CYNJM1G',
-  );
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyDtyZ9cUODlG0t8MWctseFp31O-YrkB0Tw',

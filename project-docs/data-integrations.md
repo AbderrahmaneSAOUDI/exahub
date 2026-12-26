@@ -81,7 +81,7 @@ All three statuses (`Pending`, `Approved`, `Rejected`) use the same deep subfold
 | Move pending -> rejected | Moderator/Admin server flow | `drive` |
 | Serve approved files | Server boundary | `drive.readonly` |
 
-Critical rule: service account credentials are server-only and never shipped in web bundles.
+Critical rule: service account credentials are server-only and never shipped in client bundles.
 
 ---
 

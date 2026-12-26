@@ -13,7 +13,7 @@ ExaHub is a free, community-powered Flutter app for organizing and sharing past 
 
 ExaHub follows a **Feature-First Architecture** inside the Flutter codebase. 
 
-- **Frontend**: Flutter (Mobile + Web)
+- **Frontend**: Flutter (Android Mobile)
 - **State Management**: Riverpod (`@riverpod` generation)
 - **Authentication**: Firebase Auth (Google & Email/Password)
 - **Database**: Cloud Firestore (Aggressively cached locally)
@@ -27,7 +27,7 @@ ExaHub follows a **Feature-First Architecture** inside the Flutter codebase.
    ```
 
 2. **Configure Firebase**  
-   We have Firebase configured for Web and Android. Ensure you have the FlutterFire CLI installed:
+   We have Firebase configured for Android. Ensure you have the FlutterFire CLI installed:
    ```bash
    dart pub global activate flutterfire_cli
    ~/.pub-cache/bin/flutterfire configure --project=exahub-firebase
@@ -35,7 +35,6 @@ ExaHub follows a **Feature-First Architecture** inside the Flutter codebase.
 
 3. **Run the App**
    ```bash
-   flutter run -d chrome  # Run on web
    # OR
    flutter run            # Run on available Android device/emulator
    ```

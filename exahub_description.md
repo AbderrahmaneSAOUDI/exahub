@@ -1,4 +1,4 @@
-# EXAHUB — EXAM ARCHIVE — FULL PROJECT DOCUMENTATION
+# EXAHUB — FULL PROJECT DOCUMENTATION
 
 > **Version:** 1.0  
 > **Status:** MVP Definition Complete — Ready to Build  
@@ -71,7 +71,7 @@ The result is that students spend time they should be studying on hunting for ex
 ### Expansion Phases
 
 | Phase | Target | Trigger to Expand |
-|---|---|---|
+| --- | --- | --- |
 | **Alpha** | CS students, University of Ghardaia | Launch |
 | **Phase 2** | All departments, University of Ghardaia | Alpha is self-sustaining without founder |
 | **Phase 3** | All Algerian universities | Ghardaia model fully replicated |
@@ -105,7 +105,7 @@ Ghardaia CS must operate without founder involvement before a single new univers
 ### Stack Overview
 
 | Layer | Technology | Reason |
-|---|---|---|
+| --- | --- | --- |
 | Frontend | Flutter | Cross-platform, single codebase, offline-capable |
 | Authentication | Firebase Authentication | Simple, free, reliable |
 | Database | Firebase Firestore | Lightweight metadata store, free at current scale |
@@ -120,7 +120,7 @@ Firebase Storage free tier caps at 1GB storage and 10GB/month downloads. At 200+
 
 ### Architecture Flow
 
-```
+```text
 User opens app
     → Firebase Auth verifies session
     → Firestore fetches exam metadata (no file transfer yet)
@@ -144,7 +144,7 @@ User opens app
 ### Exam Document (Firestore Collection: `exams`)
 
 | Field | Type | Values / Notes |
-|---|---|---|
+| --- | --- | --- |
 | `id` | Auto-generated | Unique exam identifier |
 | `moduleName` | String | Free text — e.g., "Algorithmique Avancée" |
 | `year` | String | Format: "2025-2026" |
@@ -159,7 +159,7 @@ User opens app
 ### Exam Type Dropdown Values
 
 | Value | Description |
-|---|---|
+| --- | --- |
 | Exam Cours | Lecture / course exam |
 | Exam Rattrapage | Makeup / resit exam |
 | Exam TD | Directed tutorial exam |
@@ -170,7 +170,7 @@ User opens app
 ### User Document (Firestore Collection: `users`)
 
 | Field | Type | Notes |
-|---|---|---|
+| --- | --- | --- |
 | `id` | Auto-generated | Firebase Auth UID |
 | `email` | String | Registration email |
 | `displayName` | String | Used for display/scoring |
@@ -189,18 +189,21 @@ User opens app
 Multiple permanent user states. Simple logic, no subscriptions, no payments.
 
 ### Standard User
+
 - **How to get it:** Register an account
 - **What you can do:** Browse all approved exams, download up to **10 files** total
 - **Download type:** Encrypted local storage caching
 - **Upgrade path:** Submit one exam that gets approved → permanently becomes Contributor
 
 ### Contributor User
+
 - **How to get it:** Have one uploaded exam approved by a moderator
 - **What you can do:** Browse all approved exams, download unlimited files
 - **Download type:** Encrypted local storage caching
 - **Status:** Permanent — never revoked
 
 ### Professor / Moderator / Admin
+
 - **Privileges:** Assigned by admin. Uploads auto-approve for professors/mods. Unlimited downloads. Counters remain active. Includes specific management privileges based on role tier.
 
 ### The Logic Behind the Model
@@ -223,10 +226,12 @@ With a direct link to the upload screen.
 ## 9. CONTENT MODEL
 
 ### Seed Content
+
 - **200 exams** already collected by the founder — enough to give the app genuine value from day one without depending on user contributions at launch
 - These are uploaded by the founder directly with admin access before public launch
 
 ### Crowdsourced Uploads
+
 - Any registered user can submit an exam via the in-app upload form
 - All 9 metadata fields are mandatory — upload button remains disabled until all fields are completed
 - Accept PDF and image files (JPG/PNG)
@@ -234,16 +239,17 @@ With a direct link to the upload screen.
 - Firestore record created with `approvalStatus: false`
 
 ### Content Quality Control
+
 The structured upload form is the first filter. By requiring all fields — university, department, module, year, semester, exam type — the form eliminates approximately 80% of spam and low-quality submissions before they reach a human moderator.
 
 ---
 
 ## 10. UPLOAD FLOW
 
-```
+```text
 Student opens Upload screen
     → Completes all 9 mandatory fields (dropdowns, radio, text)
-    → Selects PDF file from device
+    → Selects PDF, JPG, or PNG file from device
     → Taps Submit
     → File uploads to Google Drive "Pending" folder
     → Firestore record created (approvalStatus: false)
@@ -267,14 +273,17 @@ Student opens Upload screen
 ## 11. MODERATION SYSTEM
 
 ### Who Moderates
+
 Two volunteer student moderators recruited from the existing CS network at Ghardaia before launch. Each mod is assigned to a specific academic year cohort so the workload is distributed and manageable.
 
 ### Mod Responsibilities
+
 - Review pending uploads in the moderation panel
 - Approve or reject based on: correct metadata, readable PDF, genuine exam paper, no duplicates
 - Send one WhatsApp message to the CS group after every exam session: *"Exam just finished? Upload it here → [deep link]"*
 
 ### Moderation Panel Features (MVP)
+
 - List of all pending submissions with full metadata visible
 - File preview before decision
 - Approve button — triggers full approval flow
@@ -282,9 +291,11 @@ Two volunteer student moderators recruited from the existing CS network at Ghard
 - No complex tools — two buttons per submission
 
 ### Why Moderation Cannot Be Skipped
+
 Open uploads without moderation turn the archive into a chaotic dump within weeks. Bad content — blurry photos, wrong modules, duplicate files — destroys student trust faster than no content. The structured form reduces noise. Human review ensures quality.
 
 ### Post-Founder Continuity
+
 When the founder graduates or becomes unavailable, moderator access is transferred to trusted successors. Full system documentation ensures handover is possible without the founder's involvement. Three named backup administrators are documented before launch.
 
 ---
@@ -292,15 +303,19 @@ When the founder graduates or becomes unavailable, moderator access is transferr
 ## 12. ANTI-PIRACY STRATEGY
 
 ### Watermarking — Primary Defense
+
 Every approved file is watermarked with the app name at upload/processing time. Leaked PDFs become free advertising. A student who shares an exam outside the app inadvertently promotes the platform. Piracy becomes a distribution channel rather than a threat.
 
 ### Encrypted Local Downloads — Secondary Defense
+
 All downloads (regardless of user role) are stored in encrypted local storage, invisible in the device file manager. Students cannot easily locate and forward the raw file through standard file sharing. This adds friction without destroying the user experience.
 
 ### Contributor Account Integrity
+
 Shared accounts lose upload history and therefore lose contributor status verification. Sharing login credentials has a meaningful cost — the recipient gets standard access, not contributor access, because the upload record is tied to the original account.
 
 ### What Was Rejected and Why
+
 - **Screenshot prevention** — trivially bypassed by pointing another phone at the screen; waste of development time
 - **DRM** — over-engineering for this scale and audience
 - **Download prevention** — contradicts the offline download feature entirely
@@ -310,16 +325,19 @@ Shared accounts lose upload history and therefore lose contributor status verifi
 ## 13. DISTRIBUTION STRATEGY
 
 ### Launch Distribution
+
 1. Founder shares app in Ghardaia CS WhatsApp and Telegram groups directly
 2. Friends download and test — organic word of mouth within a small, known community
 3. Dean endorsement communicated to students — institutional legitimacy accelerates trust
 
 ### Ongoing Distribution
+
 - Moderator sends WhatsApp message after every exam session with upload link
 - Watermarked leaked files spread app name organically
 - Contributor conversion creates invested users who naturally recommend the app to peers
 
 ### Why WhatsApp-First
+
 WhatsApp and Telegram groups are the primary discovery mechanism for Algerian students. Fighting this is futile. The distribution strategy uses existing student group infrastructure rather than competing with it.
 
 ---
@@ -330,18 +348,21 @@ WhatsApp and Telegram groups are the primary discovery mechanism for Algerian st
 
 ### Planned Features (Post-MVP)
 
-**Yearly Leaderboard**
+### Yearly Leaderboard
+
 - Displays top contributors by approved upload count
 - Resets every January 1 at 00:00
 - Labeled: "Best Contributors of 2026"
 - Scoped by university when the platform scales — national comparison is irrelevant; local comparison drives behavior
 
-**Contributor Visibility**
+### Contributor Visibility
+
 - Contributor tag visible on user profile
 - Upload count displayed publicly on profile
 - Module Champion tag — student with most uploads for a specific module gets named next to that module in the browse view
 
-**Why Deferred**
+### Why Deferred
+
 Gamification adds development complexity without changing the core value proposition at MVP scale. The 10-file standard limit and contributor unlock are sufficient behavioral incentives for the alpha phase. Gamification is added when the community is large enough for competition to be meaningful.
 
 ---
@@ -350,40 +371,47 @@ Gamification adds development complexity without changing the core value proposi
 
 ### What Is Built in Version 1.0
 
-**Authentication**
+### Authentication
+
 - Email registration and login
 - Two user states: Standard and Contributor
 - Contributor boolean tracked on user record
 
-**Home / Browse Screen**
+### Home / Browse Screen
+
 - Full list of approved exams
 - Filter by: University, Department, Module name, Year, Semester, Exam type
 - Total exam count displayed — social proof
 - No search bar — filters sufficient at 200-exam scale
 
-**Exam Detail Screen**
+### Exam Detail Screen
+
 - All metadata fields displayed
 - Download button — disabled for Standard users after 10 files with upgrade prompt
 - No comments, ratings, or sharing UI
 
-**Upload Screen**
+### Upload Screen
+
 - 9-field mandatory form matching database schema
-- PDF-only file selection
+- PDF, JPG, PNG file selection
 - Submit triggers Drive upload and Firestore record creation
 - Confirmation message shown after submission
 
-**Moderation Panel**
+### Moderation Panel
+
 - Accessible to mod accounts only
 - Pending submissions list with metadata and file preview
 - Approve and Reject buttons
 - Approval triggers contributor status unlock and push notification
 
-**Download System**
-- Online streaming for Standard users (within 10-file limit)
+### Download System
+
+- Encrypted local storage for all users — Standard users within 10-file limit
 - Encrypted local storage for Contributors
 - Watermark applied to all files before delivery
 
-**Push Notifications**
+### Push Notifications
+
 - Upload approved — notify uploader
 - Upload limit reached — prompt to upload
 
@@ -392,7 +420,7 @@ Gamification adds development complexity without changing the core value proposi
 ## 16. WHAT IS EXPLICITLY EXCLUDED FROM MVP
 
 | Feature | Reason Excluded |
-|---|---|
+| --- | --- |
 | Camera scan | Adds 3+ weeks of dev time — future update |
 | Gamification / leaderboard | Not needed to validate core model — future update |
 | Verified solutions | Not in scope — exam papers only |
@@ -414,7 +442,7 @@ Gamification adds development complexity without changing the core value proposi
 ### First 4 Weeks After Launch
 
 | Metric | What It Tells You |
-|---|---|
+| --- | --- |
 | Registration count | Is there genuine demand? |
 | Downloads per user | Are students actually using the archive? |
 | Upload submissions | Is the contribution model working? |
@@ -436,7 +464,7 @@ Gamification adds development complexity without changing the core value proposi
 The platform is designed to operate without the founder after initial setup.
 
 | Function | Who Does It | Founder Required |
-|---|---|---|
+| --- | --- | --- |
 | New exam uploads | Students, triggered by mod prompt | No |
 | Post-exam upload prompts | Designated mod sends WhatsApp message | No |
 | File approval / rejection | Volunteer moderators | No |
@@ -445,6 +473,7 @@ The platform is designed to operate without the founder after initial setup.
 | New user registration | Self-serve | No |
 
 ### What Still Needs Occasional Attention
+
 - Flutter version updates — approximately every 6 months
 - Google API changes — monitor annually
 - New moderator onboarding when existing mods graduate
@@ -453,7 +482,9 @@ The platform is designed to operate without the founder after initial setup.
 **Goal: Low maintenance, not zero maintenance.**
 
 ### Continuity Plan
+
 Before launch, the following must exist:
+
 1. Three named administrators with full system access documented
 2. Written documentation covering: Drive folder structure, Firebase project details, Firestore schema, credential locations, and moderation workflow
 3. Written confirmation from the dean on file
@@ -463,27 +494,32 @@ Before launch, the following must exist:
 ## 19. FUTURE ROADMAP
 
 ### Phase 2 — Ghardaia University (All Departments)
+
 - Add all departments to the university dropdown
 - Recruit one mod per new department
 - Replicate the CS moderation workflow exactly
 
 ### Phase 3 — All Algerian Universities
+
 - Add universities to the dropdown progressively
 - Each new university gets its own mod team
 - Leaderboards scoped by university
 
 ### Phase 4 — Gamification Layer
+
 - Yearly leaderboard with January reset
 - Module Champion tags
 - Contributor profile visibility
 - Upload count on public profiles
 
 ### Phase 5 — Camera Scan
+
 - In-app camera capture for physical exam papers
 - Auto-convert to PDF before upload
 - Reduces upload friction for students with paper copies only
 
 ### Phase 6 — BAC Integration
+
 - National Baccalauréat past papers (publicly published by Ministry of Education)
 - Zero copyright exposure — government content
 - Separate module/subject structure from university schema

@@ -26,4 +26,4 @@ jobs:
         run: |
           npx --yes firebase-tools@latest deploy \
             --only firestore:rules,functions \
-            --project exahub-firebase --token "$FIREBASE_TOKEN"
+            --project exahub-firebase
