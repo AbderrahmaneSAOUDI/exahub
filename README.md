@@ -1,8 +1,20 @@
 # ExaHub
 
+## Agent workflow
+
+Codex and Gemini CLI share the project guidance in [AGENTS.md](AGENTS.md).
+Task-specific rules, skills, and local helpers are in [.agents](.agents/);
+[GEMINI.md](GEMINI.md) links Gemini to the same instructions. For example,
+`python3 .agents/bin/lookup.py "authentication"` searches the project docs.
+The supplied [portable kit](agents/README.md) contains installation and
+maintenance details. Start a new agent session to load the project settings.
+
 ExaHub is a free, community-powered Flutter app for organizing and sharing past university exam papers in one searchable place. It is designed as an archive for students who need fast access to previous exams, filtered by university, department, module, year, semester, and exam type.
 
-## Core Features
+The current app is a Flutter counter scaffold with Android Firebase configuration.
+The following features and architecture are planned, not yet implemented.
+
+## Planned Features
 
 - **Browse & Filter**: Find approved exam papers effortlessly.
 - **Fair Access Model**: Standard users get 10 downloads. Uploading a single approved exam unlocks unlimited contributor access.
@@ -11,7 +23,7 @@ ExaHub is a free, community-powered Flutter app for organizing and sharing past 
 
 ## Tech Stack & Architecture
 
-ExaHub follows a **Feature-First Architecture** inside the Flutter codebase. 
+The planned architecture is feature-first.
 
 - **Frontend**: Flutter (Android Mobile)
 - **State Management**: Riverpod (`@riverpod` generation)
@@ -47,4 +59,4 @@ This repository is the main Flutter app for ExaHub.
 
 ## License
 
-See the [LICENSE](LICENSE) file for details.
+No license file is currently included in this repository.
