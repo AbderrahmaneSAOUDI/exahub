@@ -24,5 +24,5 @@ For ExaHub, consult `project-docs/overview.md`, `project-docs/plan.md`, and
 `project-docs/sprints.md` as relevant; verify proposed behavior against the
 current code, since planning documents may differ. The Flutter manifest is
 `pubspec.yaml`; do not bump its version merely for a commit. When a commit is
-authorized, use a concise descriptive subject consistent with the repository's
-history and commit only the intended changes.
+authorized, prefix its subject with `0.days.prompts:`, as defined in
+`.agents/rules/git-workflow.md`, and commit only the intended changes.
