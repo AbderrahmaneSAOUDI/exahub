@@ -10,14 +10,23 @@ avoid destructive operations. Commit or push only as authorized. Use the
 [scoped workflow](../skills/scoped-commit/SKILL.md) and follow local version
 policy. Verify the resulting commit and, after a push, the remote tip.
 
-Start every commit subject with `0.days.prompts: description`. Count `days`
-as elapsed calendar days since the first commit date (2026-05-25), counting
-that first date as day 1, including dates with no commits. Use the commit's
-local calendar date. Count `prompts` as the cumulative number of commits,
-starting at 1 and never resetting between days.
-For example, the first two commits on the first active date are `0.1.1` and
-`0.1.2`; the next date's first commit is `0.2.3`. This is a Git subject
-convention and does not itself change the app version in `pubspec.yaml`.
+Every commit subject starts with `MAJOR.MINOR.PATCH: description`, and that
+version must match `pubspec.yaml`'s `MAJOR.MINOR.PATCH` in the same commit.
+Advance the app version and commit subject together for every commit,
+including documentation and checkpoint commits. For this project, `MAJOR` is
+`0`, `MINOR` is elapsed calendar days since 2026-05-25 (day 1), and `PATCH` is
+the cumulative commit number, starting at 1 and never resetting. Count days
+using the commit's local calendar date, including dates with no commits. The
+optional pubspec build suffix must equal that cumulative commit number, so the
+manifest is written as `0.days.prompts+prompts`.
+
+The current change follows commit `0.217.11` and uses `0.217.12+12` in
+`pubspec.yaml` with subject prefix `0.217.12`. The next commit on this local
+calendar date uses `0.217.13+13` and subject prefix `0.217.13`. On the next
+local calendar date, increment the day component and continue incrementing
+the cumulative commit number. Before committing, calculate the next version
+once, update the manifest and subject together, and verify both values.
+Retries and uncommitted edits do not consume a version.
 
 When a history rewrite is explicitly authorized, inspect the target branch and
 upstream first, preserve a local backup, and compare the original and rewritten
