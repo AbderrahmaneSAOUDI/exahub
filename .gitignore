@@ -1,6 +1,7 @@
 # Miscellaneous
 *.class
 *.lock
+!pubspec.lock
 *.log
 *.pyc
 *.swp
@@ -34,6 +35,7 @@ analysis_benchmark.json
 # Flutter/Dart/Pub related
 **/doc/api/
 .dart_tool/
+.dart tool/
 .flutter-plugins
 .flutter-plugins-dependencies
 **/generated_plugin_registrant.dart
@@ -56,6 +58,16 @@ unlinked_spec.ds
 **/android/**/GeneratedPluginRegistrant.java
 **/android/key.properties
 *.jks
+*.keystore
+
+# Local environment, browser profiles, and temporary diagnostics
+.env
+.env.*
+!.env.example
+chrome-profile/
+**/chrome-profile/
+*.tmp
+*.temp
 
 # iOS/XCode related
 **/ios/**/*.mode1v3
