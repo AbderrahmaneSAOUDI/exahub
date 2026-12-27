@@ -8,3 +8,7 @@ Run required tests, use the documented build tool and inspect the actual
 artifact metadata. Verify signing when applicable without exposing credentials.
 Report artifact path, remaining checks and publication status. Obtain separate
 authorization for distribution if needed.
+
+For an Android APK, compare its manifest version name and code with the
+intended build metadata using available Android SDK tools. Record device checks
+that have not been performed separately from build verification.

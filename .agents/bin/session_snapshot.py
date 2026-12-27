@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-PATHS = ('src', 'lib', 'app', 'tests', 'test', 'docs', 'scripts', 'packages',
+PATHS = ('src', 'lib', 'app', 'tests', 'test', 'docs', 'project-docs', 'phases', 'scripts', 'packages',
          'README.md', 'package.json', 'pyproject.toml', 'pubspec.yaml',
          'Cargo.toml', 'go.mod', 'pom.xml', 'Makefile')
 

@@ -9,3 +9,5 @@ Preserve records and identifiers. Keep sensitive values, credentials and
 raw data out of logs and fixtures. Check persistence after restart and offline
 behavior where supported. Use synthetic data and isolated network simulations.
 For schema changes use [migration checks](../skills/database-migration/SKILL.md).
+Prefer operation names and non-sensitive error codes in diagnostics; raw
+exceptions and parameters can contain private values.

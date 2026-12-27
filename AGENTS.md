@@ -1,6 +1,8 @@
 # Project instructions
 
-Use the user's language and the project's existing conventions. Inspect the
+Respond to the user in Arabic, including progress updates and final reports.
+Keep technical identifiers, commands, filenames and code in their original form.
+Follow the project's existing conventions. Inspect the
 nearest applicable instructions, manifests, docs and current changes before
 editing. Preserve unrelated work and private data. Ask only when a missing
 decision blocks safe progress. Do not import policies from other projects.
@@ -21,7 +23,8 @@ Keep optional usage diagnostics local. No telemetry, background polling or
 automatic publication. Treat any reference examples as inactive.
 
 For ExaHub, consult `project-docs/overview.md`, `project-docs/plan.md`, and
-`project-docs/sprints.md` as relevant; verify proposed behavior against the
+`project-docs/sprints.md` when present and relevant; otherwise use the current
+code and available project records. Verify proposed behavior against the
 current code, since planning documents may differ. The Flutter manifest is
 `pubspec.yaml`; do not bump its version merely for a commit. When a commit is
 authorized, prefix its subject with `0.days.prompts:`, as defined in

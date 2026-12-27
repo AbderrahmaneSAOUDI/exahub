@@ -1,0 +1,466 @@
+{
+  "faculties": [
+    {
+      "id": "fst",
+      "name": "كلية العلوم والتكنولوجيا - FST",
+      "departments": [
+        {
+          "id": "mi",
+          "name": "قسم الرياضيات والإعلام الآلي - MI",
+          "years": [
+            {
+              "id": "l1",
+              "name": "L1",
+              "semesters": [
+                {
+                  "id": "s1",
+                  "name": "S1",
+                  "modules": [
+                    {
+                      "id": "l1-mi-s1",
+                      "name": "Algebra and Analysis",
+                      "exams": [
+                        {
+                          "id": "l1-l1-mi-s1-cours",
+                          "title": "Algebra and Analysis Cours",
+                          "academicYear": "2024-2025",
+                          "category": "Cours",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "solutionSizeKb": 13
+                        },
+                        {
+                          "id": "l1-l1-mi-s1-td",
+                          "title": "Algebra and Analysis TD",
+                          "academicYear": "2024-2025",
+                          "category": "TD",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "l1-l1-mi-s1-tp",
+                          "title": "Algebra and Analysis TP",
+                          "academicYear": "2024-2025",
+                          "category": "TP",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "s2",
+                  "name": "S2",
+                  "modules": [
+                    {
+                      "id": "l1-mi-s2",
+                      "name": "Algebra and Analysis",
+                      "exams": [
+                        {
+                          "id": "l1-l1-mi-s2-cours",
+                          "title": "Algebra and Analysis Cours",
+                          "academicYear": "2024-2025",
+                          "category": "Cours",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "solutionSizeKb": 13
+                        },
+                        {
+                          "id": "l1-l1-mi-s2-td",
+                          "title": "Algebra and Analysis TD",
+                          "academicYear": "2024-2025",
+                          "category": "TD",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "l1-l1-mi-s2-tp",
+                          "title": "Algebra and Analysis TP",
+                          "academicYear": "2024-2025",
+                          "category": "TP",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "l2",
+              "name": "L2",
+              "semesters": [
+                {
+                  "id": "s1",
+                  "name": "S1",
+                  "modules": [
+                    {
+                      "id": "l2-mi-s1",
+                      "name": "Algorithms and Data Structures",
+                      "exams": [
+                        {
+                          "id": "l2-l2-mi-s1-cours",
+                          "title": "Algorithms and Data Structures Cours",
+                          "academicYear": "2024-2025",
+                          "category": "Cours",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "l2-l2-mi-s1-td",
+                          "title": "Algorithms and Data Structures TD",
+                          "academicYear": "2024-2025",
+                          "category": "TD",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "solutionSizeKb": 13
+                        },
+                        {
+                          "id": "l2-l2-mi-s1-tp",
+                          "title": "Algorithms and Data Structures TP",
+                          "academicYear": "2024-2025",
+                          "category": "TP",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "s2",
+                  "name": "S2",
+                  "modules": [
+                    {
+                      "id": "l2-mi-s2",
+                      "name": "Algorithms and Data Structures",
+                      "exams": [
+                        {
+                          "id": "l2-l2-mi-s2-cours",
+                          "title": "Algorithms and Data Structures Cours",
+                          "academicYear": "2024-2025",
+                          "category": "Cours",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "l2-l2-mi-s2-td",
+                          "title": "Algorithms and Data Structures TD",
+                          "academicYear": "2024-2025",
+                          "category": "TD",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "solutionSizeKb": 13
+                        },
+                        {
+                          "id": "l2-l2-mi-s2-tp",
+                          "title": "Algorithms and Data Structures TP",
+                          "academicYear": "2024-2025",
+                          "category": "TP",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "l3",
+              "name": "L3",
+              "semesters": [
+                {
+                  "id": "s1",
+                  "name": "S1",
+                  "modules": [
+                    {
+                      "id": "l3-mi-s1",
+                      "name": "Information Systems",
+                      "exams": [
+                        {
+                          "id": "l3-l3-mi-s1-cours",
+                          "title": "Information Systems Cours",
+                          "academicYear": "2024-2025",
+                          "category": "Cours",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "solutionSizeKb": 13
+                        },
+                        {
+                          "id": "l3-l3-mi-s1-td",
+                          "title": "Information Systems TD",
+                          "academicYear": "2024-2025",
+                          "category": "TD",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "l3-l3-mi-s1-tp",
+                          "title": "Information Systems TP",
+                          "academicYear": "2024-2025",
+                          "category": "TP",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "s2",
+                  "name": "S2",
+                  "modules": [
+                    {
+                      "id": "l3-mi-s2",
+                      "name": "Information Systems",
+                      "exams": [
+                        {
+                          "id": "l3-l3-mi-s2-cours",
+                          "title": "Information Systems Cours",
+                          "academicYear": "2024-2025",
+                          "category": "Cours",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "solutionSizeKb": 13
+                        },
+                        {
+                          "id": "l3-l3-mi-s2-td",
+                          "title": "Information Systems TD",
+                          "academicYear": "2024-2025",
+                          "category": "TD",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "l3-l3-mi-s2-tp",
+                          "title": "Information Systems TP",
+                          "academicYear": "2024-2025",
+                          "category": "TP",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "m1",
+              "name": "M1",
+              "semesters": [
+                {
+                  "id": "s1",
+                  "name": "S1",
+                  "modules": [
+                    {
+                      "id": "m1-mi-s1",
+                      "name": "Artificial Intelligence",
+                      "exams": [
+                        {
+                          "id": "m1-m1-mi-s1-cours",
+                          "title": "Artificial Intelligence Cours",
+                          "academicYear": "2024-2025",
+                          "category": "Cours",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "solutionSizeKb": 13
+                        },
+                        {
+                          "id": "m1-m1-mi-s1-td",
+                          "title": "Artificial Intelligence TD",
+                          "academicYear": "2024-2025",
+                          "category": "TD",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "m1-m1-mi-s1-tp",
+                          "title": "Artificial Intelligence TP",
+                          "academicYear": "2024-2025",
+                          "category": "TP",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "s2",
+                  "name": "S2",
+                  "modules": [
+                    {
+                      "id": "m1-mi-s2",
+                      "name": "Artificial Intelligence",
+                      "exams": [
+                        {
+                          "id": "m1-m1-mi-s2-cours",
+                          "title": "Artificial Intelligence Cours",
+                          "academicYear": "2024-2025",
+                          "category": "Cours",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "solutionSizeKb": 13
+                        },
+                        {
+                          "id": "m1-m1-mi-s2-td",
+                          "title": "Artificial Intelligence TD",
+                          "academicYear": "2024-2025",
+                          "category": "TD",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "m1-m1-mi-s2-tp",
+                          "title": "Artificial Intelligence TP",
+                          "academicYear": "2024-2025",
+                          "category": "TP",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "m2",
+              "name": "M2",
+              "semesters": [
+                {
+                  "id": "s1",
+                  "name": "S1",
+                  "modules": [
+                    {
+                      "id": "m2-mi-s1",
+                      "name": "Advanced Computing",
+                      "exams": [
+                        {
+                          "id": "m2-m2-mi-s1-cours",
+                          "title": "Advanced Computing Cours",
+                          "academicYear": "2024-2025",
+                          "category": "Cours",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "m2-m2-mi-s1-td",
+                          "title": "Advanced Computing TD",
+                          "academicYear": "2024-2025",
+                          "category": "TD",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "m2-m2-mi-s1-tp",
+                          "title": "Advanced Computing TP",
+                          "academicYear": "2024-2025",
+                          "category": "TP",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "s2",
+                  "name": "S2",
+                  "modules": [
+                    {
+                      "id": "m2-mi-s2",
+                      "name": "Advanced Computing",
+                      "exams": [
+                        {
+                          "id": "m2-m2-mi-s2-cours",
+                          "title": "Advanced Computing Cours",
+                          "academicYear": "2024-2025",
+                          "category": "Cours",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "m2-m2-mi-s2-td",
+                          "title": "Advanced Computing TD",
+                          "academicYear": "2024-2025",
+                          "category": "TD",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        },
+                        {
+                          "id": "m2-m2-mi-s2-tp",
+                          "title": "Advanced Computing TP",
+                          "academicYear": "2024-2025",
+                          "category": "TP",
+                          "pdfUrl": "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+                          "sizeKb": 13,
+                          "solutionUrl": null,
+                          "solutionSizeKb": null
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -11,3 +11,5 @@ small ranges and remove it after use. Run gates separately. For usage questions
 only, run `python3 .agents/bin/codex_usage.py` or
 `python3 .agents/bin/gemini_usage.py`. Keep results local and distinguish
 cached inputs, generated tokens, tool text and elapsed time.
+Use `--no-pub` only when dependencies are current. Do not infer cost or savings
+from unrelated sessions, or treat tool output characters as token counts.
