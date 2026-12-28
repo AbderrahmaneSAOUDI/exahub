@@ -41,15 +41,29 @@ class _BrowseScreenState extends State<BrowseScreen> {
       title: 'ExaHub',
       subtitle: 'University exam archive',
       onTitleTap: _adminTap,
-      child: switch (snapshot.connectionState) {
-        ConnectionState.waiting => const Center(
-          child: CircularProgressIndicator(),
-        ),
-        _ when snapshot.hasError => const EmptyNotice(
-          'Could not load the catalog.',
-        ),
-        _ => _CatalogEntry(catalog: snapshot.requireData),
-      },
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 16, bottom: 8),
+            child: Image.asset(
+              'assets/logo/master/rounded.png',
+              width: 64,
+              height: 64,
+            ),
+          ),
+          Expanded(
+            child: switch (snapshot.connectionState) {
+              ConnectionState.waiting => const Center(
+                child: CircularProgressIndicator(),
+              ),
+              _ when snapshot.hasError => const EmptyNotice(
+                'Could not load the catalog.',
+              ),
+              _ => _CatalogEntry(catalog: snapshot.requireData),
+            },
+          ),
+        ],
+      ),
     ),
   );
 }
