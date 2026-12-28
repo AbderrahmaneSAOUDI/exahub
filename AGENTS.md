@@ -20,7 +20,7 @@ only when needed. Names, documentation, storage, Flutter, versions and Git
 are conditional on the project and task. Follow the project's authorization
 for commits, pushes, releases and destructive operations. Never expose secrets.
 Keep optional usage diagnostics local. No telemetry, background polling or
-automatic publication. Treat any reference examples as inactive.
+automatic release publication. Treat any reference examples as inactive.
 
 For ExaHub, consult `project-docs/overview.md`, `project-docs/plan.md`, and
 `project-docs/sprints.md` when present and relevant; otherwise use the current
@@ -29,3 +29,7 @@ current code, since planning documents may differ. The Flutter manifest is
 `pubspec.yaml`; do not bump its version merely for a commit. When a commit is
 authorized, prefix its subject with `0.days.prompts:`, as defined in
 `.agents/rules/git-workflow.md`, and commit only the intended changes.
+
+After every completed ExaHub update, run the applicable checks, commit the
+intended changes, and immediately push the commit to the working branch on
+GitHub. This is standing authorization. Verify the remote tip after each push.

@@ -6,7 +6,9 @@ description: Protect unrelated work during Git operations.
 # Git Workflow
 
 Check status, staged changes and intended paths. Preserve other edits and
-avoid destructive operations. Commit or push only as authorized. Use the
+avoid destructive operations. Each completed update has standing authorization
+for a scoped commit and immediate push to its GitHub branch after running
+the applicable checks. Use the
 [scoped workflow](../skills/scoped-commit/SKILL.md) and follow local version
 policy. Verify the resulting commit and, after a push, the remote tip.
 

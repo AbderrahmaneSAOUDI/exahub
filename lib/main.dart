@@ -1,24 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app/theme.dart';
 import 'features/catalog/presentation/browse_screen.dart';
 
-void main() => runApp(const ExaHubApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  await loadThemeMode();
+  runApp(const ExaHubApp());
+}
 
 class ExaHubApp extends StatelessWidget {
   const ExaHubApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'ExaHub',
-    debugShowCheckedModeBanner: false,
-    locale: const Locale('en'),
-    supportedLocales: const [Locale('en')],
-    theme: buildAppTheme(),
-    home: const BrowseScreen(),
-    builder: (context, child) => Directionality(
-      textDirection: TextDirection.ltr,
-      child: child ?? const SizedBox.shrink(),
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: appThemeMode,
+    builder: (context, mode, _) => MaterialApp(
+      title: 'ExaHub',
+      debugShowCheckedModeBanner: false,
+      themeMode: mode,
+      theme: buildAppTheme(Brightness.light),
+      darkTheme: buildAppTheme(Brightness.dark),
+      home: const BrowseScreen(),
     ),
   );
 }

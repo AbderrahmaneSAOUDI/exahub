@@ -1,22 +1,160 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
+import 'dart:convert';
+import 'dart:io';
 
+import 'package:ExaHub/app/theme.dart';
+import 'package:ExaHub/features/catalog/data/catalog_service.dart';
+import 'package:ExaHub/features/catalog/models/catalog.dart';
+import 'package:ExaHub/features/catalog/presentation/browse_screen.dart';
+import 'package:ExaHub/main.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:ExaHub/main.dart';
+class _FakeCatalogService extends CatalogService {
+  _FakeCatalogService(this._catalog);
+
+  final Catalog _catalog;
+
+  @override
+  Future<Catalog> loadCatalog() async => _catalog;
+}
 
 void main() {
-  testWidgets('ExaHub app opens the exam catalog', (WidgetTester tester) async {
+  testWidgets('ExaHub app shows clean title without marketing subtitle', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ExaHubApp());
 
     expect(find.text('ExaHub'), findsOneWidget);
-    expect(
-      find.text('University exam archive'),
-      findsOneWidget,
-    );
+    expect(find.text('University exam archive'), findsNothing);
+    expect(find.byTooltip('Appearance'), findsOneWidget);
   });
+
+  testWidgets('BrowseScreen displays error state and recovers on retry', (
+    tester,
+  ) async {
+    final json =
+        jsonDecode(File('assets/mock_catalog.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final catalog = Catalog.fromJson(json);
+    var shouldFail = true;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.dark),
+        home: _DynamicBrowseHarness(
+          load: () async {
+            if (shouldFail) throw const SocketException('Offline');
+            return catalog;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text("Couldn't load the catalog."), findsOneWidget);
+    expect(find.text('Check your connection.'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+
+    shouldFail = false;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Faculty of Science & Technology'), findsOneWidget);
+  });
+
+  testWidgets('BrowseScreen navigates faculty, department, year, semester, module', (
+    tester,
+  ) async {
+    final json =
+        jsonDecode(File('assets/mock_catalog.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final catalog = Catalog.fromJson(json);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: BrowseScreen(catalogService: _FakeCatalogService(catalog)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Faculty of Science & Technology'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mathematics & Computer Science'), findsOneWidget);
+
+    await tester.tap(find.text('Mathematics & Computer Science'));
+    await tester.pumpAndSettle();
+    expect(find.text('First year'), findsOneWidget);
+    expect(find.text('Second year'), findsOneWidget);
+    expect(find.text('Third year'), findsOneWidget);
+
+    await tester.tap(find.text('First year'));
+    await tester.pumpAndSettle();
+    expect(find.text('Semester 1'), findsOneWidget);
+    expect(find.text('Algebra and Analysis').first, findsOneWidget);
+
+    await tester.tap(find.text('Algebra and Analysis').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Cours'), findsOneWidget);
+    expect(find.text('TD'), findsOneWidget);
+    expect(find.text('TP'), findsOneWidget);
+    expect(find.text('Algebra and Analysis Cours'), findsOneWidget);
+  });
+
+  testWidgets('Narrow viewport RTL large text renders without overflow', (
+    tester,
+  ) async {
+    final json =
+        jsonDecode(File('assets/mock_catalog.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final catalog = Catalog.fromJson(json);
+
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 720),
+            textScaler: TextScaler.linear(1.4),
+          ),
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: BrowseScreen(catalogService: _FakeCatalogService(catalog)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Faculty of Science & Technology'), findsOneWidget);
+  });
+}
+
+class _DynamicBrowseHarness extends StatefulWidget {
+  const _DynamicBrowseHarness({required this.load});
+  final Future<Catalog> Function() load;
+
+  @override
+  State<_DynamicBrowseHarness> createState() => _DynamicBrowseHarnessState();
+}
+
+class _DynamicBrowseHarnessState extends State<_DynamicBrowseHarness> {
+  late final _service = _CallbackCatalogService(widget.load);
+
+  @override
+  Widget build(BuildContext context) => BrowseScreen(catalogService: _service);
+}
+
+class _CallbackCatalogService extends CatalogService {
+  _CallbackCatalogService(this._load);
+  final Future<Catalog> Function() _load;
+
+  @override
+  Future<Catalog> loadCatalog() => _load();
 }
