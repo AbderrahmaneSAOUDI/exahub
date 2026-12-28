@@ -1,7 +1,76 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'liquid_glass.dart';
 import 'theme.dart';
+
+/// Reveals catalog rows with a short staggered fade and lift.
+class GlassEntrance extends StatefulWidget {
+  const GlassEntrance({super.key, required this.index, required this.child});
+
+  final int index;
+  final Widget child;
+
+  @override
+  State<GlassEntrance> createState() => _GlassEntranceState();
+}
+
+class _GlassEntranceState extends State<GlassEntrance>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+  );
+  Timer? _delay;
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = 1;
+    } else {
+      _delay = Timer(Duration(milliseconds: widget.index.clamp(0, 8) * 42), () {
+        if (mounted) _controller.forward();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _delay?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    final curved = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+    );
+    return AnimatedBuilder(
+      animation: curved,
+      child: widget.child,
+      builder: (context, child) => Opacity(
+        opacity: curved.value,
+        child: Transform.translate(
+          offset: Offset(0, 10 * (1 - curved.value)),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
 
 /// Academic selection row card matching the reference L1/L2/L3 cards.
 class AcademicYearTile extends StatelessWidget {
@@ -144,7 +213,9 @@ class AcademicModuleTile extends StatelessWidget {
         .toList();
     if (words.isEmpty) return 'MD';
     if (words.length == 1) {
-      return words.first.substring(0, words.first.length.clamp(1, 2)).toUpperCase();
+      return words.first
+          .substring(0, words.first.length.clamp(1, 2))
+          .toUpperCase();
     }
     return '${words[0][0]}${words[1][0]}'.toUpperCase();
   }
@@ -235,9 +306,7 @@ class DocumentTile extends StatelessWidget {
     final secondaryInk = dark
         ? ExaColors.darkTextSecondary
         : ExaColors.lightTextSecondary;
-    final solutionColor = dark
-        ? const Color(0xFF7CB472)
-        : ExaColors.forest;
+    final solutionColor = dark ? const Color(0xFF7CB472) : ExaColors.forest;
 
     return LiquidGlassCard(
       onTap: onTap,
@@ -248,7 +317,10 @@ class DocumentTile extends StatelessWidget {
         children: [
           isSolution
               ? const LiquidGlassIconTile.forest(label: 'PDF', labelSize: 13.5)
-              : const LiquidGlassIconTile.burgundy(label: 'PDF', labelSize: 13.5),
+              : const LiquidGlassIconTile.burgundy(
+                  label: 'PDF',
+                  labelSize: 13.5,
+                ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(

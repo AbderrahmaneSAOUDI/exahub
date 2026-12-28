@@ -18,7 +18,8 @@ class BrowseScreen extends StatefulWidget {
 }
 
 class _BrowseScreenState extends State<BrowseScreen> {
-  late final CatalogService _service = widget.catalogService ?? CatalogService();
+  late final CatalogService _service =
+      widget.catalogService ?? CatalogService();
   late Future<Catalog> _catalog;
   int _titleTaps = 0;
 
@@ -39,17 +40,15 @@ class _BrowseScreenState extends State<BrowseScreen> {
     _titleTaps++;
     if (_titleTaps >= 5) {
       _titleTaps = 0;
-      await Navigator.of(context).push(
-        buildGlassRoute<void>(builder: (_) => const AdminScreen()),
-      );
+      await Navigator.of(context)
+          .push(buildGlassRoute<void>(builder: (_) => const AdminScreen()));
       if (mounted) _retry();
     }
   }
 
   void _openAppearance() {
-    Navigator.of(context).push(
-      buildGlassRoute<void>(builder: (_) => const AppearanceScreen()),
-    );
+    Navigator.of(context)
+        .push(buildGlassRoute<void>(builder: (_) => const AppearanceScreen()));
   }
 
   @override
@@ -66,23 +65,45 @@ class _BrowseScreenState extends State<BrowseScreen> {
           onTitleTap: _openAdmin,
           actions: [AppearanceIconButton(onPressed: _openAppearance)],
         ),
-        body: isLoading
-            ? const GlassSkeleton(itemCount: 3)
-            : isError
-            ? ErrorState(
-                title: "Couldn't load the catalog.",
-                message: 'Check your connection.',
-                primaryLabel: 'Try again',
-                onPrimary: _retry,
-              )
-            : _FacultiesView(catalog: snapshot.requireData),
+        body: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 320),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) {
+            if (MediaQuery.disableAnimationsOf(context)) return child;
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.025),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            );
+          },
+          child: isLoading
+              ? const GlassSkeleton(key: ValueKey('loading'), itemCount: 3)
+              : isError
+              ? ErrorState(
+                  key: const ValueKey('error'),
+                  title: "Couldn't load the catalog.",
+                  message: 'Check your connection.',
+                  primaryLabel: 'Try again',
+                  onPrimary: _retry,
+                )
+              : _FacultiesView(
+                  key: const ValueKey('catalog'),
+                  catalog: snapshot.requireData,
+                ),
+        ),
       );
     },
   );
 }
 
 class _FacultiesView extends StatelessWidget {
-  const _FacultiesView({required this.catalog});
+  const _FacultiesView({super.key, required this.catalog});
   final Catalog catalog;
 
   @override
@@ -101,19 +122,22 @@ class _FacultiesView extends StatelessWidget {
           const EmptyState(message: 'No faculties available.')
         else
           for (var i = 0; i < faculties.length; i++) ...[
-            AcademicYearTile(
-              code: _facultyCode(faculties[i].id),
-              title: _facultyDisplayName(faculties[i].id, faculties[i].name),
-              subtitle: _countLabel(
-                faculties[i].departments.length,
-                'department',
-                'departments',
-              ),
-              tileTopColor: const Color(0xFF1A3A8C),
-              tileBottomColor: const Color(0xFF010B33),
-              onTap: () => Navigator.of(context).push(
-                buildGlassRoute<void>(
-                  builder: (_) => DepartmentsPage(faculty: faculties[i]),
+            GlassEntrance(
+              index: i,
+              child: AcademicYearTile(
+                code: _facultyCode(faculties[i].id),
+                title: _facultyDisplayName(faculties[i].id, faculties[i].name),
+                subtitle: _countLabel(
+                  faculties[i].departments.length,
+                  'department',
+                  'departments',
+                ),
+                tileTopColor: const Color(0xFF1A3A8C),
+                tileBottomColor: const Color(0xFF010B33),
+                onTap: () => Navigator.of(context).push(
+                  buildGlassRoute<void>(
+                    builder: (_) => DepartmentsPage(faculty: faculties[i]),
+                  ),
                 ),
               ),
             ),
@@ -150,26 +174,29 @@ class DepartmentsPage extends StatelessWidget {
             const EmptyState(message: 'No departments available.')
           else
             for (var i = 0; i < departments.length; i++) ...[
-              AcademicYearTile(
-                code: _departmentCode(departments[i].id),
-                title: _departmentDisplayName(
-                  departments[i].id,
-                  departments[i].name,
-                ),
-                subtitle: _countLabel(
-                  departments[i].years.length,
-                  'year',
-                  'years',
-                ),
-                tileTopColor: i.isEven
-                    ? const Color(0xFF536EA3)
-                    : const Color(0xFF1A3A8C),
-                tileBottomColor: i.isEven
-                    ? const Color(0xFF283D6D)
-                    : const Color(0xFF010B33),
-                onTap: () => Navigator.of(context).push(
-                  buildGlassRoute<void>(
-                    builder: (_) => YearsPage(department: departments[i]),
+              GlassEntrance(
+                index: i,
+                child: AcademicYearTile(
+                  code: _departmentCode(departments[i].id),
+                  title: _departmentDisplayName(
+                    departments[i].id,
+                    departments[i].name,
+                  ),
+                  subtitle: _countLabel(
+                    departments[i].years.length,
+                    'year',
+                    'years',
+                  ),
+                  tileTopColor: i.isEven
+                      ? const Color(0xFF536EA3)
+                      : const Color(0xFF1A3A8C),
+                  tileBottomColor: i.isEven
+                      ? const Color(0xFF283D6D)
+                      : const Color(0xFF010B33),
+                  onTap: () => Navigator.of(context).push(
+                    buildGlassRoute<void>(
+                      builder: (_) => YearsPage(department: departments[i]),
+                    ),
                   ),
                 ),
               ),
@@ -206,13 +233,16 @@ class YearsPage extends StatelessWidget {
             const EmptyState(message: 'No academic years available.')
           else
             for (var i = 0; i < years.length; i++) ...[
-              AcademicYearTile.forYear(
-                id: years[i].id,
-                name: years[i].name,
-                subtitle: _yearSubtitle(years[i]),
-                onTap: () => Navigator.of(context).push(
-                  buildGlassRoute<void>(
-                    builder: (_) => SemestersPage(year: years[i]),
+              GlassEntrance(
+                index: i,
+                child: AcademicYearTile.forYear(
+                  id: years[i].id,
+                  name: years[i].name,
+                  subtitle: _yearSubtitle(years[i]),
+                  onTap: () => Navigator.of(context).push(
+                    buildGlassRoute<void>(
+                      builder: (_) => SemestersPage(year: years[i]),
+                    ),
                   ),
                 ),
               ),
@@ -254,14 +284,17 @@ class SemestersPage extends StatelessWidget {
                 Builder(
                   builder: (context) {
                     final module = year.semesters[s].modules[m];
-                    return AcademicModuleTile(
-                      code: AcademicModuleTile.monogramFor(module.name),
-                      title: module.name,
-                      subtitle: _moduleSubtitle(module),
-                      alternateTone: s.isOdd,
-                      onTap: () => Navigator.of(context).push(
-                        buildGlassRoute<void>(
-                          builder: (_) => ModulePage(module: module),
+                    return GlassEntrance(
+                      index: m,
+                      child: AcademicModuleTile(
+                        code: AcademicModuleTile.monogramFor(module.name),
+                        title: module.name,
+                        subtitle: _moduleSubtitle(module),
+                        alternateTone: s.isOdd,
+                        onTap: () => Navigator.of(context).push(
+                          buildGlassRoute<void>(
+                            builder: (_) => ModulePage(module: module),
+                          ),
                         ),
                       ),
                     );
@@ -434,13 +467,16 @@ class _ModulePageState extends State<ModulePage> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      DocumentTile(
-                        title: item.title,
-                        subtitle:
-                            '${_formatAcademicYear(item.academicYear)} · ${item.sizeKb} KB',
-                        hasSolution: item.solutionUrl != null,
-                        isCached: _cachedIds.contains(item.id),
-                        onTap: () => _open(item),
+                      GlassEntrance(
+                        index: i,
+                        child: DocumentTile(
+                          title: item.title,
+                          subtitle:
+                              '${_formatAcademicYear(item.academicYear)} · ${item.sizeKb} KB',
+                          hasSolution: item.solutionUrl != null,
+                          isCached: _cachedIds.contains(item.id),
+                          onTap: () => _open(item),
+                        ),
                       ),
                       if (isDownloading) ...[
                         const SizedBox(height: 16),
