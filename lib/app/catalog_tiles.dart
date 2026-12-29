@@ -175,13 +175,6 @@ class AcademicYearTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Icon(
-            Directionality.of(context) == TextDirection.rtl
-                ? Icons.chevron_left_rounded
-                : Icons.chevron_right_rounded,
-            size: 20,
-            color: secondaryInk,
-          ),
         ],
       ),
     );
@@ -287,6 +280,8 @@ class DocumentTile extends StatelessWidget {
     this.hasSolution = false,
     this.isCached = false,
     this.trailing,
+    this.progress,
+    this.onRemoveSaved,
   });
 
   final String title;
@@ -296,6 +291,8 @@ class DocumentTile extends StatelessWidget {
   final bool hasSolution;
   final bool isCached;
   final Widget? trailing;
+  final double? progress;
+  final VoidCallback? onRemoveSaved;
 
   @override
   Widget build(BuildContext context) {
@@ -358,14 +355,26 @@ class DocumentTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          trailing ??
-              Icon(
-                isCached
-                    ? Icons.check_circle_outline_rounded
-                    : Icons.arrow_downward_rounded,
-                size: 20,
-                color: isCached ? solutionColor : primaryInk,
-              ),
+          if (progress != null)
+            SizedBox(
+              width: 48,
+              child: GlassProgressIndicator(label: '', progress: progress),
+            )
+          else if (onRemoveSaved != null)
+            IconButton(
+              tooltip: 'Remove saved files',
+              onPressed: onRemoveSaved,
+              icon: const Icon(Icons.delete_outline_rounded),
+            )
+          else
+            trailing ??
+                Icon(
+                  isCached
+                      ? Icons.check_circle_outline_rounded
+                      : Icons.arrow_downward_rounded,
+                  size: 20,
+                  color: isCached ? solutionColor : primaryInk,
+                ),
         ],
       ),
     );

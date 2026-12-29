@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -80,10 +83,66 @@ class _BrowseScreenState extends State<BrowseScreen>
     }
   }
 
-  void _openAppearance() {
-    Navigator.of(context)
-        .push(buildGlassRoute<void>(builder: (_) => const AppearanceScreen()));
+  void _cycleAppearance() {
+    final next = switch (appThemeMode.value) {
+      ThemeMode.system => ThemeMode.dark,
+      ThemeMode.dark => ThemeMode.light,
+      ThemeMode.light => ThemeMode.system,
+    };
+    unawaited(saveThemeMode(next));
   }
+
+  Future<void> _showAbout() => showLiquidGlassBottomSheet<void>(
+    context: context,
+    builder: (sheetContext) => LiquidGlassBottomSheet(
+      title: 'About ExaHub',
+      message: 'ExaHub helps students browse and download academic materials.\n\nDeveloped by Abderrahmane Saoudi.',
+      actions: [
+        LiquidGlassButton(
+          label: 'GitHub',
+          style: LiquidGlassButtonStyle.secondary,
+          onPressed: () {
+            launchUrl(
+              Uri.https('github.com', '/AbderrahmaneSAOUDI'),
+              mode: LaunchMode.externalApplication,
+            );
+          },
+        ),
+        LiquidGlassButton(
+          label: 'Website',
+          style: LiquidGlassButtonStyle.secondary,
+          onPressed: () {
+            launchUrl(
+              Uri.https('saoudi.online'),
+              mode: LaunchMode.externalApplication,
+            );
+          },
+        ),
+        LiquidGlassButton(
+          label: 'Close',
+          style: LiquidGlassButtonStyle.primary,
+          onPressed: () => Navigator.of(sheetContext).pop(),
+        ),
+      ],
+    ),
+  );
+
+  Widget _appearanceButton() => ValueListenableBuilder<ThemeMode>(
+    valueListenable: appThemeMode,
+    builder: (context, mode, _) => LiquidGlassIconButton(
+      icon: switch (mode) {
+        ThemeMode.system => Icons.brightness_auto_rounded,
+        ThemeMode.dark => Icons.dark_mode_rounded,
+        ThemeMode.light => Icons.light_mode_rounded,
+      },
+      tooltip: switch (mode) {
+        ThemeMode.system => 'Appearance: auto',
+        ThemeMode.dark => 'Appearance: dark',
+        ThemeMode.light => 'Appearance: light',
+      },
+      onPressed: _cycleAppearance,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Catalog>(
@@ -103,7 +162,12 @@ class _BrowseScreenState extends State<BrowseScreen>
               icon: const Icon(Icons.refresh_rounded),
               onPressed: _retry,
             ),
-            AppearanceIconButton(onPressed: _openAppearance),
+            LiquidGlassIconButton(
+              icon: Icons.info_outline_rounded,
+              tooltip: 'About ExaHub',
+              onPressed: _showAbout,
+            ),
+            _appearanceButton(),
           ],
         ),
         body: ExaMotionSwitcher(
@@ -147,28 +211,45 @@ class _FacultiesView extends StatelessWidget {
         24,
       ),
       children: [
-        _SectionLabel('Faculties'),
         if (faculties.isEmpty)
           const EmptyState(message: 'No faculties available.')
         else
-          for (var i = 0; i < faculties.length; i++) ...[
+          for (var i = 0; i < faculties.length; i += 2) ...[
             GlassEntrance(
               index: i,
-              child: AcademicYearTile(
-                code: _facultyCode(faculties[i].id),
-                title: _facultyDisplayName(faculties[i].id, faculties[i].name),
-                subtitle: _countLabel(
-                  faculties[i].departments.length,
-                  'department',
-                  'departments',
-                ),
-                tileTopColor: const Color(0xFF1A3A8C),
-                tileBottomColor: const Color(0xFF010B33),
-                onTap: () => Navigator.of(context).push(
-                  buildGlassRoute<void>(
-                    builder: (_) => DepartmentsPage(faculty: faculties[i]),
-                  ),
-                ),
+              child: Row(
+                children: [
+                  for (final j in [i, i + 1])
+                    if (j < faculties.length)
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsetsDirectional.only(
+                            end: j == i ? 6 : 0,
+                            start: j == i + 1 ? 6 : 0,
+                          ),
+                          child: AcademicYearTile(
+                            code: _facultyCode(faculties[j].id),
+                            title: _facultyDisplayName(
+                              faculties[j].id,
+                              faculties[j].name,
+                            ),
+                            subtitle: _countLabel(
+                              faculties[j].departments.length,
+                              'department',
+                              'departments',
+                            ),
+                            tileTopColor: const Color(0xFF1A3A8C),
+                            tileBottomColor: const Color(0xFF010B33),
+                            onTap: () => Navigator.of(context).push(
+                              buildGlassRoute<void>(
+                                builder: (_) =>
+                                    DepartmentsPage(faculty: faculties[j]),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                ],
               ),
             ),
             if (i != faculties.length - 1)
@@ -199,38 +280,52 @@ class DepartmentsPage extends StatelessWidget {
           24,
         ),
         children: [
-          _SectionLabel('Departments'),
           if (departments.isEmpty)
             const EmptyState(message: 'No departments available.')
           else
-            for (var i = 0; i < departments.length; i++) ...[
+            for (var i = 0; i < departments.length; i += 2) ...[
               GlassEntrance(
                 index: i,
-                child: AcademicYearTile(
-                  code: _departmentCode(departments[i].id),
-                  title: _departmentDisplayName(
-                    departments[i].id,
-                    departments[i].name,
-                  ),
-                  subtitle: _countLabel(
-                    departments[i].years.length,
-                    'year',
-                    'years',
-                  ),
-                  tileTopColor: i.isEven
-                      ? const Color(0xFF536EA3)
-                      : const Color(0xFF1A3A8C),
-                  tileBottomColor: i.isEven
-                      ? const Color(0xFF283D6D)
-                      : const Color(0xFF010B33),
-                  onTap: () => Navigator.of(context).push(
-                    buildGlassRoute<void>(
-                      builder: (_) => YearsPage(department: departments[i]),
-                    ),
-                  ),
+                child: Row(
+                  children: [
+                    for (final j in [i, i + 1])
+                      if (j < departments.length)
+                        Expanded(
+                          child: Padding(
+                            padding: EdgeInsetsDirectional.only(
+                              end: j == i ? 6 : 0,
+                              start: j == i + 1 ? 6 : 0,
+                            ),
+                            child: AcademicYearTile(
+                              code: _departmentCode(departments[j].id),
+                              title: _departmentDisplayName(
+                                departments[j].id,
+                                departments[j].name,
+                              ),
+                              subtitle: _countLabel(
+                                departments[j].years.length,
+                                'year',
+                                'years',
+                              ),
+                              tileTopColor: j.isEven
+                                  ? const Color(0xFF536EA3)
+                                  : const Color(0xFF1A3A8C),
+                              tileBottomColor: j.isEven
+                                  ? const Color(0xFF283D6D)
+                                  : const Color(0xFF010B33),
+                              onTap: () => Navigator.of(context).push(
+                                buildGlassRoute<void>(
+                                  builder: (_) =>
+                                      YearsPage(department: departments[j]),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                  ],
                 ),
               ),
-              if (i != departments.length - 1)
+              if (i + 2 < departments.length)
                 const SizedBox(height: ExaSpacing.cardGap),
             ],
         ],
@@ -365,15 +460,11 @@ class _ModulePageState extends State<ModulePage> with WidgetsBindingObserver {
   String? _downloadingId;
   double? _progress;
   Set<String> _cachedIds = const {};
-  final _searchController = TextEditingController();
-  bool _searchExpanded = false;
-  String _searchQuery = '';
   bool _wasBackgrounded = false;
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _searchController.dispose();
     super.dispose();
   }
 
@@ -482,13 +573,45 @@ class _ModulePageState extends State<ModulePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _removeSaved(ExamItem item) async {
+    final confirmed = await showLiquidGlassBottomSheet<bool>(
+      context: context,
+      builder: (sheetContext) => LiquidGlassBottomSheet(
+        title: 'Remove saved files?',
+        message: 'Delete the offline exam and solution PDFs from this device?',
+        destructiveTint: true,
+        actions: [
+          LiquidGlassButton(
+            label: 'Remove saved files',
+            style: LiquidGlassButtonStyle.destructive,
+            onPressed: () => Navigator.of(sheetContext).pop(true),
+          ),
+          LiquidGlassButton(
+            label: 'Cancel',
+            style: LiquidGlassButtonStyle.secondary,
+            onPressed: () => Navigator.of(sheetContext).pop(false),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final exam = await _downloads.fileFor(item);
+    final solution = await _downloads.solutionFileFor(item);
+    for (final file in [
+      exam,
+      solution,
+      File('${exam.path}.metadata.json'),
+      File('${solution.path}.metadata.json'),
+      File('${exam.path}.url'),
+      File('${solution.path}.url'),
+    ]) {
+      if (await file.exists()) await file.delete();
+    }
+    await _refreshCachedState();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final secondaryInk = dark
-        ? ExaColors.darkTextSecondary
-        : ExaColors.lightTextSecondary;
-
     final availableCategories = _module.exams.map((e) => e.category).toSet();
     final categories = const ['Cours', 'TD', 'TP'];
     final tabs = availableCategories.isEmpty
@@ -498,156 +621,75 @@ class _ModulePageState extends State<ModulePage> with WidgetsBindingObserver {
             ...availableCategories.where((c) => !categories.contains(c)),
           ];
     final selectedCategory = tabs.contains(_category) ? _category : tabs.first;
-    final query = _searchQuery.trim().toLowerCase();
     final items = _module.exams
-        .where(
-          (e) =>
-              e.category == selectedCategory &&
-              (query.isEmpty ||
-                  e.title.toLowerCase().contains(query) ||
-                  e.academicYear.toLowerCase().contains(query)),
-        )
+        .where((e) => e.category == selectedCategory)
         .toList(growable: false);
 
-    final yearsSummary = _yearsSummary(items);
     final ambient = selectedCategory == 'TP' && items.isNotEmpty
         ? AmbientVariant.years
         : AmbientVariant.catalog;
 
     return LiquidGlassScaffold(
       ambientVariant: ambient,
-      appBar: LiquidGlassAppBar(
-        title: _module.name,
-        actions: [
-          IconButton(
-            tooltip: 'Refresh catalog',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: () => unawaited(_refreshModule()),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _refreshModule,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            ExaSpacing.screenHorizontal,
-            12,
-            ExaSpacing.screenHorizontal,
-            24,
-          ),
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: LiquidGlassSegmentedControl<String>(
-                    values: tabs,
-                    selected: selectedCategory,
-                    label: (value) => value,
-                    onChanged: (value) => setState(() => _category = value),
-                  ),
+      appBar: LiquidGlassAppBar(title: _module.name, actions: []),
+      body: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          ExaSpacing.screenHorizontal,
+          12,
+          ExaSpacing.screenHorizontal,
+          24,
+        ),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: LiquidGlassSegmentedControl<String>(
+                  values: tabs,
+                  selected: selectedCategory,
+                  label: (value) => value,
+                  onChanged: (value) => setState(() => _category = value),
                 ),
-                const SizedBox(width: 8),
-                LiquidGlassIconButton(
-                  icon: _searchExpanded ? Icons.close_rounded : Icons.search,
-                  tooltip: _searchExpanded
-                      ? 'Close search'
-                      : 'Search documents',
-                  onPressed: () => setState(() {
-                    _searchExpanded = !_searchExpanded;
-                    if (!_searchExpanded) {
-                      _searchController.clear();
-                      _searchQuery = '';
-                    }
-                  }),
-                ),
-              ],
-            ),
-            ClipRect(
-              child: AnimatedSize(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : ExaDurations.state,
-                curve: ExaMotionCurves.state,
-                alignment: Alignment.topCenter,
-                child: _searchExpanded
-                    ? Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: LiquidGlassTextField(
-                          controller: _searchController,
-                          label: 'Search in this module',
-                          hintText: 'Title or academic year',
-                          textInputAction: TextInputAction.search,
-                          onChanged: (value) =>
-                              setState(() => _searchQuery = value),
-                        ),
-                      )
-                    : const SizedBox(width: double.infinity, height: 0),
               ),
-            ),
-            const SizedBox(height: 18),
-            if (items.isEmpty)
-              EmptyState(
-                message: query.isEmpty
-                    ? 'No materials in this category.'
-                    : 'No materials match your search.',
-              )
-            else ...[
-              Padding(
-                padding: const EdgeInsetsDirectional.only(bottom: 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        yearsSummary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: ExaTypography.cardSubtitle(secondaryInk),
+            ],
+          ),
+          const SizedBox(height: 18),
+          if (items.isEmpty)
+            EmptyState(message: 'No materials in this category.')
+          else ...[
+            for (var i = 0; i < items.length; i++) ...[
+              Builder(
+                builder: (context) {
+                  final item = items[i];
+                  final isDownloading = _downloadingId == item.id;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      GlassEntrance(
+                        index: i,
+                        child: DocumentTile(
+                          title: item.title,
+                          subtitle:
+                              '${_formatAcademicYear(item.academicYear)} · ${item.sizeKb} KB',
+                          hasSolution: item.solutionUrl != null,
+                          isCached: _cachedIds.contains(item.id),
+                          progress: isDownloading ? _progress : null,
+                          onRemoveSaved:
+                              _cachedIds.contains(item.id) && !isDownloading
+                              ? () => _removeSaved(item)
+                              : null,
+                          onTap: () => _open(item),
+                        ),
                       ),
-                    ),
-                    Text(
-                      _countLabel(items.length, 'material', 'materials'),
-                      style: ExaTypography.cardSubtitle(secondaryInk),
-                    ),
-                  ],
-                ),
+                    ],
+                  );
+                },
               ),
-              for (var i = 0; i < items.length; i++) ...[
-                Builder(
-                  builder: (context) {
-                    final item = items[i];
-                    final isDownloading = _downloadingId == item.id;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        GlassEntrance(
-                          index: i,
-                          child: DocumentTile(
-                            title: item.title,
-                            subtitle:
-                                '${_formatAcademicYear(item.academicYear)} · ${item.sizeKb} KB',
-                            hasSolution: item.solutionUrl != null,
-                            isCached: _cachedIds.contains(item.id),
-                            onTap: () => _open(item),
-                          ),
-                        ),
-                        if (isDownloading) ...[
-                          const SizedBox(height: 16),
-                          GlassProgressIndicator(
-                            label: 'Downloading',
-                            progress: _progress,
-                          ),
-                        ],
-                      ],
-                    );
-                  },
-                ),
-                if (i != items.length - 1)
-                  const SizedBox(height: ExaSpacing.cardGap),
-              ],
+              if (i != items.length - 1)
+                const SizedBox(height: ExaSpacing.cardGap),
             ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -795,16 +837,6 @@ String _moduleSubtitle(Module module) {
   if (module.exams.isEmpty) return count;
   final categories = module.exams.map((e) => e.category).toSet().join(', ');
   return '$count · $categories';
-}
-
-String _yearsSummary(List<ExamItem> items) {
-  final years = items
-      .map((e) => _formatAcademicYear(e.academicYear))
-      .toSet()
-      .toList();
-  if (years.isEmpty) return '';
-  if (years.length == 1) return years.first;
-  return years.take(2).join(', ');
 }
 
 String _formatAcademicYear(String year) => year.replaceAll('-', '–');

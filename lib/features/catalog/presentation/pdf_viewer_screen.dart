@@ -8,8 +8,6 @@ import '../../../app/theme.dart';
 import '../data/catalog_service.dart';
 import '../models/catalog.dart';
 
-enum _PdfMenuAction { toggleSolution, removeFiles }
-
 class PdfViewerScreen extends StatefulWidget {
   const PdfViewerScreen({
     super.key,
@@ -86,70 +84,6 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     }
   }
 
-  Future<void> _confirmRemoveFiles() async {
-    final confirmed = await showLiquidGlassBottomSheet<bool>(
-      context: context,
-      builder: (sheetContext) => LiquidGlassBottomSheet(
-        title: 'Remove saved files?',
-        message: 'Delete the offline exam and solution PDFs from this device?',
-        destructiveTint: true,
-        actions: [
-          LiquidGlassButton(
-            label: 'Remove saved files',
-            style: LiquidGlassButtonStyle.destructive,
-            onPressed: () => Navigator.of(sheetContext).pop(true),
-          ),
-          LiquidGlassButton(
-            label: 'Cancel',
-            style: LiquidGlassButtonStyle.secondary,
-            onPressed: () => Navigator.of(sheetContext).pop(false),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    final exam = await _downloads.fileFor(widget.item);
-    final solution = await _downloads.solutionFileFor(widget.item);
-    if (await exam.exists()) await exam.delete();
-    if (await solution.exists()) await solution.delete();
-    for (final file in [
-      File('${exam.path}.metadata.json'),
-      File('${solution.path}.metadata.json'),
-      File('${exam.path}.url'),
-      File('${solution.path}.url'),
-    ]) {
-      if (await file.exists()) await file.delete();
-    }
-    if (mounted) Navigator.of(context).pop();
-  }
-
-  Future<void> _openMenu(BuildContext anchorContext) async {
-    final action = await showLiquidGlassPopupMenu<_PdfMenuAction>(
-      context: anchorContext,
-      items: [
-        if (widget.item.solutionUrl != null)
-          LiquidGlassMenuItem(
-            value: _PdfMenuAction.toggleSolution,
-            label: _solution ? 'View exam' : 'View solution',
-            icon: Icons.swap_horiz_rounded,
-          ),
-        const LiquidGlassMenuItem(
-          value: _PdfMenuAction.removeFiles,
-          label: 'Remove saved files',
-          icon: Icons.delete_outline_rounded,
-          destructive: true,
-        ),
-      ],
-    );
-    if (!mounted || action == null) return;
-    switch (action) {
-      case _PdfMenuAction.toggleSolution:
-        await _selectSolution(!_solution);
-      case _PdfMenuAction.removeFiles:
-        await _confirmRemoveFiles();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -159,9 +93,6 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     final secondaryInk = dark
         ? ExaColors.darkTextSecondary
         : ExaColors.lightTextSecondary;
-    final destructiveInk = dark
-        ? ExaColors.darkDestructiveText
-        : ExaColors.lightDestructiveText;
     final sizeKb = _solution
         ? (widget.item.solutionSizeKb ?? 0)
         : widget.item.sizeKb;
@@ -174,16 +105,22 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
       appBar: LiquidGlassAppBar(
         title: widget.item.title,
         subtitle: subtitle,
-        actions: [
-          Builder(
-            builder: (anchorContext) => LiquidGlassIconButton(
-              icon: Icons.more_horiz_rounded,
-              tooltip: 'Document options',
-              plain: true,
-              onPressed: () => _openMenu(anchorContext),
-            ),
-          ),
-        ],
+        actions: widget.item.solutionUrl == null
+            ? const []
+            : [
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 4),
+                  child: SizedBox(
+                    width: 126,
+                    child: LiquidGlassSegmentedControl<bool>(
+                      values: const [false, true],
+                      selected: _solution,
+                      label: (isSolution) => isSolution ? 'Solution' : 'Exam',
+                      onChanged: _selectSolution,
+                    ),
+                  ),
+                ),
+              ],
       ),
       body: Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -195,15 +132,6 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (widget.item.solutionUrl != null) ...[
-              LiquidGlassSegmentedControl<bool>(
-                values: const [false, true],
-                selected: _solution,
-                label: (isSolution) => isSolution ? 'Solution' : 'Exam',
-                onChanged: _selectSolution,
-              ),
-              const SizedBox(height: 16),
-            ],
             Expanded(
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -283,28 +211,6 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
               color: dark ? ExaColors.darkDivider : ExaColors.lightDivider,
             ),
             const SizedBox(height: 4),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                onPressed: _confirmRemoveFiles,
-                style: TextButton.styleFrom(
-                  foregroundColor: destructiveInk,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 10,
-                  ),
-                  minimumSize: const Size(48, 44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                child: Text(
-                  'Remove saved files',
-                  style: ExaTypography.button(destructiveInk)
-                      .copyWith(fontWeight: FontWeight.w400),
-                ),
-              ),
-            ),
           ],
         ),
       ),
