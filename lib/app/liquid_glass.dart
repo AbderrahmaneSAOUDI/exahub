@@ -200,7 +200,7 @@ class LiquidGlassMaterial {
               offset: const Offset(0, -2),
             ),
           ],
-          blurSigma: 24,
+          blurSigma: 12,
           borderWidth: 1.1,
           sheenHeightFraction: 0.28,
         ),
@@ -235,7 +235,7 @@ class LiquidGlassMaterial {
               offset: const Offset(0, -8),
             ),
           ],
-          blurSigma: 22,
+          blurSigma: 12,
           borderWidth: 0.95,
           sheenHeightFraction: 0.22,
         ),
@@ -266,17 +266,17 @@ class LiquidGlassMaterial {
           innerShadowColor: const Color(0xFF4F789F).withValues(alpha: 0.12),
           shadows: [
             BoxShadow(
-              color: ExaColors.navy.withValues(alpha: 0.13),
-              blurRadius: 20,
-              offset: const Offset(0, 7),
+              color: ExaColors.navy.withValues(alpha: 0.11),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
             ),
             BoxShadow(
-              color: const Color(0xFF28558A).withValues(alpha: 0.08),
-              blurRadius: 5,
-              offset: const Offset(0, 2),
+              color: const Color(0xFF28558A).withValues(alpha: 0.06),
+              blurRadius: 3,
+              offset: const Offset(0, 1.5),
             ),
           ],
-          blurSigma: 16,
+          blurSigma: 0,
           borderWidth: 1.1,
           sheenHeightFraction: 0.46,
         ),
@@ -306,12 +306,12 @@ class LiquidGlassMaterial {
           innerShadowColor: Colors.black.withValues(alpha: 0.26),
           shadows: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.36),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
+              color: Colors.black.withValues(alpha: 0.34),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
             ),
           ],
-          blurSigma: 14,
+          blurSigma: 0,
           borderWidth: 0.9,
           sheenHeightFraction: 0.42,
         ),
@@ -341,17 +341,17 @@ class LiquidGlassMaterial {
         innerShadowColor: const Color(0xFF4F789F).withValues(alpha: 0.10),
         shadows: [
           BoxShadow(
-            color: ExaColors.navy.withValues(alpha: 0.11),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+            color: ExaColors.navy.withValues(alpha: 0.10),
+            blurRadius: 12,
+            offset: const Offset(0, 5),
           ),
           BoxShadow(
-            color: const Color(0xFF28558A).withValues(alpha: 0.06),
-            blurRadius: 4,
+            color: const Color(0xFF28558A).withValues(alpha: 0.05),
+            blurRadius: 3,
             offset: const Offset(0, 1.5),
           ),
         ],
-        blurSigma: 12,
+        blurSigma: 0,
         borderWidth: 1.05,
         sheenHeightFraction: 0.46,
       ),
@@ -380,12 +380,12 @@ class LiquidGlassMaterial {
         innerShadowColor: Colors.black.withValues(alpha: 0.24),
         shadows: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.30),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
+            color: Colors.black.withValues(alpha: 0.28),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
-        blurSigma: 10,
+        blurSigma: 0,
         borderWidth: 0.85,
         sheenHeightFraction: 0.44,
       ),
@@ -483,14 +483,14 @@ class LiquidGlassMaterial {
           innerShadowColor: const Color(0xFF4F789F).withValues(alpha: 0.07),
           shadows: [
             BoxShadow(
-              color: ExaColors.navy.withValues(alpha: 0.085),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
+              color: ExaColors.navy.withValues(alpha: 0.075),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
             ),
             BoxShadow(
-              color: const Color(0xFF28558A).withValues(alpha: 0.05),
-              blurRadius: 4,
-              offset: const Offset(0, 1.5),
+              color: const Color(0xFF28558A).withValues(alpha: 0.04),
+              blurRadius: 3,
+              offset: const Offset(0, 1),
             ),
           ],
           blurSigma: 0,
@@ -523,9 +523,9 @@ class LiquidGlassMaterial {
           innerShadowColor: Colors.black.withValues(alpha: 0.22),
           shadows: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.30),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
+              color: Colors.black.withValues(alpha: 0.28),
+              blurRadius: 12,
+              offset: const Offset(0, 5),
             ),
           ],
           blurSigma: 0,
@@ -1831,7 +1831,7 @@ class LiquidGlassSegmentedControl<T> extends StatelessWidget {
     return LiquidGlassSurface(
       variant: LiquidGlassVariant.control,
       radius: ExaRadii.pill,
-      blurSigma: 12,
+      blurSigma: 0,
       child: SizedBox(
         height: height,
         child: LayoutBuilder(
@@ -2218,7 +2218,7 @@ Future<T?> showLiquidGlassPopupMenu<T>({
               child: LiquidGlassSurface(
                 variant: LiquidGlassVariant.control,
                 radius: ExaRadii.menu,
-                blurSigma: 20,
+                blurSigma: 10,
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: SingleChildScrollView(
                   child: Column(
@@ -2359,7 +2359,7 @@ class LiquidGlassBottomSheet extends StatelessWidget {
       borderRadius: const BorderRadius.vertical(
         top: Radius.circular(ExaRadii.sheet),
       ),
-      blurSigma: 22,
+      blurSigma: 12,
       customFillGradient: fillGradient,
       child: SafeArea(
         top: false,
@@ -2462,7 +2462,7 @@ class LiquidGlassDialog extends StatelessWidget {
         child: LiquidGlassSurface(
           variant: LiquidGlassVariant.dialog,
           radius: ExaRadii.dialog,
-          blurSigma: 22,
+          blurSigma: 12,
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2540,7 +2540,7 @@ void showLiquidGlassSnackBar(
         content: LiquidGlassSurface(
           variant: LiquidGlassVariant.control,
           radius: ExaRadii.card,
-          blurSigma: 18,
+          blurSigma: 10,
           customBorderGradient: isError
               ? LinearGradient(
                   colors: [
@@ -2634,7 +2634,7 @@ class GlassProgressIndicator extends StatelessWidget {
   }
 }
 
-/// Calm glass skeleton cards with a GPU-friendly diagonal shimmer sweep.
+/// Calm glass skeleton cards with zero widget rebuilds per frame.
 class GlassSkeleton extends StatefulWidget {
   const GlassSkeleton({super.key, this.itemCount = 3, this.isGrid = false});
   final int itemCount;
@@ -2668,24 +2668,8 @@ class _GlassSkeletonState extends State<GlassSkeleton>
     super.dispose();
   }
 
-  BoxDecoration _boneDecoration({
-    required double sweep,
-    required Color baseColor,
-    required Color midColor,
-    required Color shineColor,
-    required double radius,
-  }) => BoxDecoration(
-    borderRadius: BorderRadius.circular(radius),
-    gradient: LinearGradient(
-      begin: Alignment(sweep - 1.2, -0.25),
-      end: Alignment(sweep + 1.2, 0.25),
-      colors: [baseColor, midColor, shineColor, midColor, baseColor],
-      stops: const [0.0, 0.34, 0.5, 0.66, 1.0],
-    ),
-  );
-
-  Widget _shimmerCard({
-    required double sweep,
+  Widget _skeletonCard({
+    required double phaseOffset,
     required Color baseColor,
     required Color midColor,
     required Color shineColor,
@@ -2694,102 +2678,19 @@ class _GlassSkeletonState extends State<GlassSkeleton>
     variant: LiquidGlassVariant.card,
     radius: ExaRadii.card,
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-    child: isGrid
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: _boneDecoration(
-                  sweep: sweep,
-                  baseColor: baseColor,
-                  midColor: midColor,
-                  shineColor: shineColor,
-                  radius: ExaRadii.tile,
-                ),
-              ),
-              const SizedBox(height: 16),
-              FractionallySizedBox(
-                widthFactor: 0.84,
-                child: Container(
-                  height: 13,
-                  decoration: _boneDecoration(
-                    sweep: sweep,
-                    baseColor: baseColor,
-                    midColor: midColor,
-                    shineColor: shineColor,
-                    radius: 6.5,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 9),
-              FractionallySizedBox(
-                widthFactor: 0.54,
-                child: Container(
-                  height: 10,
-                  decoration: _boneDecoration(
-                    sweep: sweep,
-                    baseColor: baseColor,
-                    midColor: midColor,
-                    shineColor: shineColor,
-                    radius: 5,
-                  ),
-                ),
-              ),
-            ],
-          )
-        : Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: _boneDecoration(
-                  sweep: sweep,
-                  baseColor: baseColor,
-                  midColor: midColor,
-                  shineColor: shineColor,
-                  radius: ExaRadii.tile,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    FractionallySizedBox(
-                      widthFactor: 0.68,
-                      child: Container(
-                        height: 12,
-                        decoration: _boneDecoration(
-                          sweep: sweep,
-                          baseColor: baseColor,
-                          midColor: midColor,
-                          shineColor: shineColor,
-                          radius: 6,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    FractionallySizedBox(
-                      widthFactor: 0.44,
-                      child: Container(
-                        height: 10,
-                        decoration: _boneDecoration(
-                          sweep: sweep,
-                          baseColor: baseColor,
-                          midColor: midColor,
-                          shineColor: shineColor,
-                          radius: 5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+    child: RepaintBoundary(
+      child: CustomPaint(
+        size: Size(double.infinity, isGrid ? 98 : 48),
+        painter: _SkeletonBonesPainter(
+          animation: _controller,
+          phaseOffset: phaseOffset,
+          baseColor: baseColor,
+          midColor: midColor,
+          shineColor: shineColor,
+          isGrid: isGrid,
+        ),
+      ),
+    ),
   );
 
   @override
@@ -2805,78 +2706,155 @@ class _GlassSkeletonState extends State<GlassSkeleton>
         ? const Color(0xFF426E9F)
         : const Color(0xFFFFFFFF);
 
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final sweep = Curves.easeInOutSine.transform(_controller.value) * 3.0 - 1.5;
-          if (widget.isGrid) {
-            final rows = (widget.itemCount / 2).ceil();
-            return ListView.separated(
-              physics: const NeverScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(
-                ExaSpacing.screenHorizontal,
-                14,
-                ExaSpacing.screenHorizontal,
-                24,
+    if (widget.isGrid) {
+      final rows = (widget.itemCount / 2).ceil();
+      return ListView.separated(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          ExaSpacing.screenHorizontal,
+          14,
+          ExaSpacing.screenHorizontal,
+          24,
+        ),
+        itemCount: rows,
+        separatorBuilder: (_, _) => const SizedBox(height: ExaSpacing.cardGap),
+        itemBuilder: (context, rowIndex) {
+          final first = rowIndex * 2;
+          final second = first + 1;
+          return Row(
+            children: [
+              Expanded(
+                child: _skeletonCard(
+                  phaseOffset: rowIndex * 0.22,
+                  baseColor: baseColor,
+                  midColor: midColor,
+                  shineColor: shineColor,
+                  isGrid: true,
+                ),
               ),
-              itemCount: rows,
-              separatorBuilder: (_, _) =>
-                  const SizedBox(height: ExaSpacing.cardGap),
-              itemBuilder: (context, rowIndex) {
-                final first = rowIndex * 2;
-                final second = first + 1;
-                return Row(
-                  children: [
-                    Expanded(
-                      child: _shimmerCard(
-                        sweep: sweep - rowIndex * 0.22,
+              const SizedBox(width: ExaSpacing.cardGap),
+              Expanded(
+                child: second < widget.itemCount
+                    ? _skeletonCard(
+                        phaseOffset: rowIndex * 0.22 + 0.12,
                         baseColor: baseColor,
                         midColor: midColor,
                         shineColor: shineColor,
                         isGrid: true,
-                      ),
-                    ),
-                    const SizedBox(width: ExaSpacing.cardGap),
-                    Expanded(
-                      child: second < widget.itemCount
-                          ? _shimmerCard(
-                              sweep: sweep - (rowIndex * 0.22 + 0.12),
-                              baseColor: baseColor,
-                              midColor: midColor,
-                              shineColor: shineColor,
-                              isGrid: true,
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                );
-              },
-            );
-          }
-          return ListView.separated(
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(
-              ExaSpacing.screenHorizontal,
-              16,
-              ExaSpacing.screenHorizontal,
-              24,
-            ),
-            itemCount: widget.itemCount,
-            separatorBuilder: (_, _) =>
-                const SizedBox(height: ExaSpacing.cardGap),
-            itemBuilder: (context, index) => _shimmerCard(
-              sweep: sweep - index * 0.18,
-              baseColor: baseColor,
-              midColor: midColor,
-              shineColor: shineColor,
-              isGrid: false,
-            ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
           );
         },
+      );
+    }
+    return ListView.separated(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(
+        ExaSpacing.screenHorizontal,
+        16,
+        ExaSpacing.screenHorizontal,
+        24,
+      ),
+      itemCount: widget.itemCount,
+      separatorBuilder: (_, _) => const SizedBox(height: ExaSpacing.cardGap),
+      itemBuilder: (context, index) => _skeletonCard(
+        phaseOffset: index * 0.18,
+        baseColor: baseColor,
+        midColor: midColor,
+        shineColor: shineColor,
+        isGrid: false,
       ),
     );
   }
+}
+
+class _SkeletonBonesPainter extends CustomPainter {
+  _SkeletonBonesPainter({
+    required this.animation,
+    required this.phaseOffset,
+    required this.baseColor,
+    required this.midColor,
+    required this.shineColor,
+    required this.isGrid,
+  }) : super(repaint: animation);
+
+  final Animation<double> animation;
+  final double phaseOffset;
+  final Color baseColor;
+  final Color midColor;
+  final Color shineColor;
+  final bool isGrid;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sweep =
+        Curves.easeInOutSine.transform(animation.value) * 3.0 - 1.5 - phaseOffset;
+    final paint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment(sweep - 1.2, -0.25),
+        end: Alignment(sweep + 1.2, 0.25),
+        colors: [baseColor, midColor, shineColor, midColor, baseColor],
+        stops: const [0.0, 0.34, 0.5, 0.66, 1.0],
+      ).createShader(Offset.zero & size);
+
+    if (isGrid) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(0, 0, 46, 46),
+          const Radius.circular(ExaRadii.tile),
+        ),
+        paint,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, 62, size.width * 0.84, 13),
+          const Radius.circular(6.5),
+        ),
+        paint,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, 84, size.width * 0.54, 10),
+          const Radius.circular(5),
+        ),
+        paint,
+      );
+    } else {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(0, 0, 48, 48),
+          const Radius.circular(ExaRadii.tile),
+        ),
+        paint,
+      );
+      final textLeft = 62.0;
+      final textWidth = math.max(0.0, size.width - textLeft);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(textLeft, 9, textWidth * 0.68, 12),
+          const Radius.circular(6),
+        ),
+        paint,
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(textLeft, 31, textWidth * 0.44, 10),
+          const Radius.circular(5),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SkeletonBonesPainter oldDelegate) =>
+      oldDelegate.isGrid != isGrid ||
+      oldDelegate.phaseOffset != phaseOffset ||
+      oldDelegate.baseColor != baseColor ||
+      oldDelegate.midColor != midColor ||
+      oldDelegate.shineColor != shineColor;
 }
 
 /// Minimal left-aligned empty state matching reference screen 15.

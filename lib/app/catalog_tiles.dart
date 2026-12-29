@@ -20,8 +20,16 @@ class _GlassEntranceState extends State<GlassEntrance>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 420),
+    duration: const Duration(milliseconds: 280),
   );
+  late final Animation<double> _opacity = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  );
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: const Offset(0, 0.06),
+    end: Offset.zero,
+  ).animate(_opacity);
   Timer? _delay;
   bool _started = false;
 
@@ -38,9 +46,14 @@ class _GlassEntranceState extends State<GlassEntrance>
     if (MediaQuery.disableAnimationsOf(context)) {
       _controller.value = 1;
     } else {
-      _delay = Timer(Duration(milliseconds: widget.index.clamp(0, 8) * 48), () {
-        if (mounted) _controller.forward();
-      });
+      final delayMs = widget.index.clamp(0, 5) * 32;
+      if (delayMs == 0) {
+        _controller.forward();
+      } else {
+        _delay = Timer(Duration(milliseconds: delayMs), () {
+          if (mounted) _controller.forward();
+        });
+      }
     }
   }
 
@@ -54,22 +67,10 @@ class _GlassEntranceState extends State<GlassEntrance>
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
-    final curved = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutQuart,
-    );
-    return AnimatedBuilder(
-      animation: curved,
-      child: widget.child,
-      builder: (context, child) => Opacity(
-        opacity: curved.value,
-        child: Transform.translate(
-          offset: Offset(0, 14 * (1 - curved.value)),
-          child: Transform.scale(
-            scale: 0.965 + 0.035 * curved.value,
-            child: child,
-          ),
-        ),
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _opacity,
+        child: SlideTransition(position: _slide, child: widget.child),
       ),
     );
   }

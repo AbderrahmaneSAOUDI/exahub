@@ -86,16 +86,16 @@ abstract final class ExaRadii {
 
 /// Restrained physical motion durations (150–300 ms).
 abstract final class ExaDurations {
-  static const Duration press = Duration(milliseconds: 120);
-  static const Duration segment = Duration(milliseconds: 280);
-  static const Duration state = Duration(milliseconds: 280);
-  static const Duration route = Duration(milliseconds: 320);
-  static const Duration sheet = Duration(milliseconds: 300);
-  static const Duration shimmer = Duration(milliseconds: 1250);
+  static const Duration press = Duration(milliseconds: 110);
+  static const Duration segment = Duration(milliseconds: 240);
+  static const Duration state = Duration(milliseconds: 220);
+  static const Duration route = Duration(milliseconds: 260);
+  static const Duration sheet = Duration(milliseconds: 260);
+  static const Duration shimmer = Duration(milliseconds: 1200);
 }
 
 abstract final class ExaMotionCurves {
-  static const Curve enter = Curves.easeOutQuart;
+  static const Curve enter = Curves.easeOutCubic;
   static const Curve exit = Curves.easeInCubic;
   static const Curve state = Curves.easeInOutCubic;
 }
@@ -247,15 +247,16 @@ Future<void> saveThemeMode(ThemeMode value) async {
   }
 }
 
-/// Builds a smooth, restrained slide-scale-and-fade route transition.
+/// Builds a GPU-smooth slide-and-fade route transition with repaint isolation.
 PageRoute<T> buildGlassRoute<T>({
   required WidgetBuilder builder,
   RouteSettings? settings,
 }) => PageRouteBuilder<T>(
   settings: settings,
   transitionDuration: ExaDurations.route,
-  reverseTransitionDuration: const Duration(milliseconds: 240),
-  pageBuilder: (context, animation, secondaryAnimation) => builder(context),
+  reverseTransitionDuration: const Duration(milliseconds: 210),
+  pageBuilder: (context, animation, secondaryAnimation) =>
+      RepaintBoundary(child: builder(context)),
   transitionsBuilder: (context, animation, secondaryAnimation, child) {
     if (MediaQuery.disableAnimationsOf(context)) return child;
     final curved = CurvedAnimation(
@@ -265,15 +266,12 @@ PageRoute<T> buildGlassRoute<T>({
     );
     return FadeTransition(
       opacity: curved,
-      child: ScaleTransition(
-        scale: Tween<double>(begin: 0.975, end: 1.0).animate(curved),
-        child: SlideTransition(
-          position: Tween<Offset>(
-            begin: const Offset(0.055, 0),
-            end: Offset.zero,
-          ).animate(curved),
-          child: child,
-        ),
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0.05, 0),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
       ),
     );
   },
