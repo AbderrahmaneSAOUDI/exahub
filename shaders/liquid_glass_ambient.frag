@@ -49,15 +49,15 @@ void main() {
 
   // Soft luminosity in upper-left (light mode) or electric-blue corner bloom (dark mode).
   if (u_isDark < 0.5) {
-    float leftWhite = radialFalloff(uv, vec2(0.10, 0.08), vec2(0.72, 0.52), 1.65);
-    col = mix(col, vec3(1.0), leftWhite * 0.88);
-    float centerCalm = radialFalloff(uv, vec2(0.32, 0.48), vec2(0.68, 0.50), 1.8);
-    col = mix(col, vec3(0.985, 0.992, 1.0), centerCalm * 0.45);
-    float topRight = radialFalloff(uv, vec2(0.92, 0.08), vec2(0.70, 0.38), 1.65);
+    float leftWhite = radialFalloff(uv, vec2(0.08, 0.06), vec2(0.68, 0.46), 1.75);
+    col = mix(col, vec3(0.985, 0.994, 1.0), leftWhite * 0.46);
+    float centerCalm = radialFalloff(uv, vec2(0.36, 0.44), vec2(0.66, 0.46), 1.9);
+    col = mix(col, vec3(0.94, 0.972, 0.998), centerCalm * 0.20);
+    float topRight = radialFalloff(uv, vec2(0.92, 0.08), vec2(0.76, 0.42), 1.55);
     col = mix(col, u_topGlow.rgb, topRight * u_topGlow.a);
-    float bottomBloom = radialFalloff(uv, vec2(0.22, 0.94), vec2(0.88, 0.34), 1.75);
+    float bottomBloom = radialFalloff(uv, vec2(0.20, 0.92), vec2(0.92, 0.40), 1.60);
     col = mix(col, u_bottomGlow.rgb, bottomBloom * u_bottomGlow.a);
-    float rightDepth = radialFalloff(uv, vec2(0.94, 0.62), vec2(0.62, 0.48), 1.8);
+    float rightDepth = radialFalloff(uv, vec2(0.94, 0.60), vec2(0.68, 0.50), 1.70);
     col = mix(col, u_rightGlow.rgb, rightDepth * u_rightGlow.a);
   } else {
     float topRight = radialFalloff(uv, vec2(0.94, 0.08), vec2(0.74, 0.36), 1.85);
