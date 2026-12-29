@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/catalog_tiles.dart';
@@ -17,23 +19,53 @@ class BrowseScreen extends StatefulWidget {
   State<BrowseScreen> createState() => _BrowseScreenState();
 }
 
-class _BrowseScreenState extends State<BrowseScreen> {
+class _BrowseScreenState extends State<BrowseScreen>
+    with WidgetsBindingObserver {
   late final CatalogService _service =
       widget.catalogService ?? CatalogService();
   late Future<Catalog> _catalog;
   int _titleTaps = 0;
+  bool _wasBackgrounded = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _catalog = _service.loadCatalog();
   }
 
-  void _retry() {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _wasBackgrounded = true;
+    } else if (state == AppLifecycleState.resumed && _wasBackgrounded) {
+      _wasBackgrounded = false;
+      unawaited(_refreshCatalog());
+    }
+  }
+
+  Future<void> _refreshCatalog() async {
     final next = _service.loadCatalog();
     setState(() {
       _catalog = next;
     });
+    try {
+      await next;
+    } on Object {
+      // FutureBuilder renders the error state and its retry action.
+    }
+  }
+
+  void _retry() {
+    unawaited(_refreshCatalog());
   }
 
   Future<void> _openAdmin() async {
@@ -77,9 +109,12 @@ class _BrowseScreenState extends State<BrowseScreen> {
                   primaryLabel: 'Try again',
                   onPrimary: _retry,
                 )
-              : _FacultiesView(
-                  key: const ValueKey('catalog'),
-                  catalog: snapshot.requireData,
+              : RefreshIndicator(
+                  onRefresh: _refreshCatalog,
+                  child: _FacultiesView(
+                    key: const ValueKey('catalog'),
+                    catalog: snapshot.requireData,
+                  ),
                 ),
         ),
       );
@@ -95,6 +130,7 @@ class _FacultiesView extends StatelessWidget {
   Widget build(BuildContext context) {
     final faculties = catalog.faculties;
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(
         ExaSpacing.screenHorizontal,
         14,

@@ -80,6 +80,39 @@ void main() {
     expect(find.text('كلية العلوم والتكنولوجيا - FST'), findsOneWidget);
   });
 
+  testWidgets('BrowseScreen refreshes catalog after app resume and pull', (
+    tester,
+  ) async {
+    final json = jsonDecode(
+      File('assets/mock_catalog.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final catalog = Catalog.fromJson(json);
+    var loads = 0;
+    final service = _CallbackCatalogService(() async {
+      loads++;
+      return catalog;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: BrowseScreen(catalogService: service),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(loads, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(loads, 2);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 350));
+    await tester.pumpAndSettle();
+    expect(loads, 3);
+  });
+
   testWidgets(
     'BrowseScreen navigates faculty, department, year, semester, module',
     (tester) async {
