@@ -337,6 +337,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Semester 1'), findsOneWidget);
       expect(find.text('Semester 2'), findsOneWidget);
+      expect(find.textContaining('1 module'), findsNothing);
+      expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
+      expect(find.byIcon(Icons.chevron_left_rounded), findsNothing);
       expect(find.text('Algebra and Analysis').first, findsOneWidget);
 
       await tester.tap(find.text('Semester 2'));

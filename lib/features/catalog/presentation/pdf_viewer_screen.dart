@@ -193,13 +193,22 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
                         const ColoredBox(color: Colors.white),
                     ],
                   ),
-                if (_loadingSolution)
-                  ColoredBox(
-                    color: Colors.white.withValues(alpha: 0.72),
-                    child: const Center(
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
-                    ),
-                  ),
+                AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: _loadingSolution
+                      ? ColoredBox(
+                          key: const ValueKey('loading-solution'),
+                          color: Colors.white.withValues(alpha: 0.72),
+                          child: const Center(
+                            child: CircularProgressIndicator(strokeWidth: 2.2),
+                          ),
+                        )
+                      : const SizedBox.shrink(key: ValueKey('idle')),
+                ),
               ],
             ),
           ),

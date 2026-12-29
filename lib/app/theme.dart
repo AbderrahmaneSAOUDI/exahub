@@ -87,15 +87,15 @@ abstract final class ExaRadii {
 /// Restrained physical motion durations (150–300 ms).
 abstract final class ExaDurations {
   static const Duration press = Duration(milliseconds: 120);
-  static const Duration segment = Duration(milliseconds: 240);
-  static const Duration state = Duration(milliseconds: 220);
-  static const Duration route = Duration(milliseconds: 260);
-  static const Duration sheet = Duration(milliseconds: 280);
-  static const Duration shimmer = Duration(milliseconds: 1400);
+  static const Duration segment = Duration(milliseconds: 280);
+  static const Duration state = Duration(milliseconds: 280);
+  static const Duration route = Duration(milliseconds: 320);
+  static const Duration sheet = Duration(milliseconds: 300);
+  static const Duration shimmer = Duration(milliseconds: 1250);
 }
 
 abstract final class ExaMotionCurves {
-  static const Curve enter = Curves.easeOutCubic;
+  static const Curve enter = Curves.easeOutQuart;
   static const Curve exit = Curves.easeInCubic;
   static const Curve state = Curves.easeInOutCubic;
 }
@@ -247,14 +247,14 @@ Future<void> saveThemeMode(ThemeMode value) async {
   }
 }
 
-/// Builds a smooth, restrained slide-and-fade route transition.
+/// Builds a smooth, restrained slide-scale-and-fade route transition.
 PageRoute<T> buildGlassRoute<T>({
   required WidgetBuilder builder,
   RouteSettings? settings,
 }) => PageRouteBuilder<T>(
   settings: settings,
   transitionDuration: ExaDurations.route,
-  reverseTransitionDuration: const Duration(milliseconds: 220),
+  reverseTransitionDuration: const Duration(milliseconds: 240),
   pageBuilder: (context, animation, secondaryAnimation) => builder(context),
   transitionsBuilder: (context, animation, secondaryAnimation, child) {
     if (MediaQuery.disableAnimationsOf(context)) return child;
@@ -265,12 +265,15 @@ PageRoute<T> buildGlassRoute<T>({
     );
     return FadeTransition(
       opacity: curved,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0.04, 0),
-          end: Offset.zero,
-        ).animate(curved),
-        child: child,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.975, end: 1.0).animate(curved),
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0.055, 0),
+            end: Offset.zero,
+          ).animate(curved),
+          child: child,
+        ),
       ),
     );
   },

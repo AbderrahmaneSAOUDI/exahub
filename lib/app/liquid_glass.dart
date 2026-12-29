@@ -1815,7 +1815,7 @@ class LiquidGlassSegmentedControl<T> extends StatelessWidget {
                     duration: reduceMotion
                         ? Duration.zero
                         : ExaDurations.segment,
-                    curve: Curves.easeOutCubic,
+                    curve: Curves.easeOutQuart,
                     child: SizedBox(
                       width: segmentWidth,
                       height: height,
@@ -2602,7 +2602,7 @@ class GlassProgressIndicator extends StatelessWidget {
   }
 }
 
-/// Calm glass skeleton cards matching reference screen 16 (Catalog loading).
+/// Calm glass skeleton cards with a GPU-friendly diagonal shimmer sweep.
 class GlassSkeleton extends StatefulWidget {
   const GlassSkeleton({super.key, this.itemCount = 3, this.isGrid = false});
   final int itemCount;
@@ -2636,176 +2636,213 @@ class _GlassSkeletonState extends State<GlassSkeleton>
     super.dispose();
   }
 
-  Widget _shimmerCard({
-    required double t,
+  BoxDecoration _boneDecoration({
+    required double sweep,
     required Color baseColor,
+    required Color midColor,
+    required Color shineColor,
+    required double radius,
+  }) => BoxDecoration(
+    borderRadius: BorderRadius.circular(radius),
+    gradient: LinearGradient(
+      begin: Alignment(sweep - 1.2, -0.25),
+      end: Alignment(sweep + 1.2, 0.25),
+      colors: [baseColor, midColor, shineColor, midColor, baseColor],
+      stops: const [0.0, 0.34, 0.5, 0.66, 1.0],
+    ),
+  );
+
+  Widget _shimmerCard({
+    required double sweep,
+    required Color baseColor,
+    required Color midColor,
     required Color shineColor,
     required bool isGrid,
   }) => LiquidGlassSurface(
     variant: LiquidGlassVariant.card,
     radius: ExaRadii.card,
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-    child: ShaderMask(
-      blendMode: BlendMode.srcATop,
-      shaderCallback: (bounds) => LinearGradient(
-        begin: Alignment(t - 0.9, 0),
-        end: Alignment(t + 0.9, 0),
-        colors: [baseColor, shineColor, baseColor],
-        stops: const [0.0, 0.5, 1.0],
-      ).createShader(bounds),
-      child: isGrid
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    color: baseColor,
-                    borderRadius: BorderRadius.circular(ExaRadii.tile),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+    child: isGrid
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: _boneDecoration(
+                  sweep: sweep,
+                  baseColor: baseColor,
+                  midColor: midColor,
+                  shineColor: shineColor,
+                  radius: ExaRadii.tile,
+                ),
+              ),
+              const SizedBox(height: 16),
+              FractionallySizedBox(
+                widthFactor: 0.84,
+                child: Container(
+                  height: 13,
+                  decoration: _boneDecoration(
+                    sweep: sweep,
+                    baseColor: baseColor,
+                    midColor: midColor,
+                    shineColor: shineColor,
+                    radius: 6.5,
                   ),
                 ),
-                const SizedBox(height: 14),
-                FractionallySizedBox(
-                  widthFactor: 0.78,
-                  child: Container(
-                    height: 12,
-                    decoration: BoxDecoration(
-                      color: baseColor,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
+              ),
+              const SizedBox(height: 9),
+              FractionallySizedBox(
+                widthFactor: 0.54,
+                child: Container(
+                  height: 10,
+                  decoration: _boneDecoration(
+                    sweep: sweep,
+                    baseColor: baseColor,
+                    midColor: midColor,
+                    shineColor: shineColor,
+                    radius: 5,
                   ),
                 ),
-                const SizedBox(height: 8),
-                FractionallySizedBox(
-                  widthFactor: 0.48,
-                  child: Container(
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: baseColor,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                  ),
+              ),
+            ],
+          )
+        : Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: _boneDecoration(
+                  sweep: sweep,
+                  baseColor: baseColor,
+                  midColor: midColor,
+                  shineColor: shineColor,
+                  radius: ExaRadii.tile,
                 ),
-              ],
-            )
-          : Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: baseColor,
-                    borderRadius: BorderRadius.circular(ExaRadii.tile),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      FractionallySizedBox(
-                        widthFactor: 0.62,
-                        child: Container(
-                          height: 11,
-                          decoration: BoxDecoration(
-                            color: baseColor,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FractionallySizedBox(
+                      widthFactor: 0.68,
+                      child: Container(
+                        height: 12,
+                        decoration: _boneDecoration(
+                          sweep: sweep,
+                          baseColor: baseColor,
+                          midColor: midColor,
+                          shineColor: shineColor,
+                          radius: 6,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      FractionallySizedBox(
-                        widthFactor: 0.42,
-                        child: Container(
-                          height: 9,
-                          decoration: BoxDecoration(
-                            color: baseColor,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
+                    ),
+                    const SizedBox(height: 10),
+                    FractionallySizedBox(
+                      widthFactor: 0.44,
+                      child: Container(
+                        height: 10,
+                        decoration: _boneDecoration(
+                          sweep: sweep,
+                          baseColor: baseColor,
+                          midColor: midColor,
+                          shineColor: shineColor,
+                          radius: 5,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-    ),
+              ),
+            ],
+          ),
   );
 
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final baseColor = dark
-        ? Colors.white.withValues(alpha: 0.14)
-        : const Color(0xFF9EB3C8).withValues(alpha: 0.28);
+        ? const Color(0xFF1A314D)
+        : const Color(0xFFD2E2F0);
+    final midColor = dark
+        ? const Color(0xFF28466B)
+        : const Color(0xFFE7F0F9);
     final shineColor = dark
-        ? Colors.white.withValues(alpha: 0.30)
-        : Colors.white.withValues(alpha: 0.72);
+        ? const Color(0xFF426E9F)
+        : const Color(0xFFFFFFFF);
 
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final t = _controller.value * 2 - 1;
-        if (widget.isGrid) {
-          final rows = (widget.itemCount / 2).ceil();
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final sweep = Curves.easeInOutSine.transform(_controller.value) * 3.0 - 1.5;
+          if (widget.isGrid) {
+            final rows = (widget.itemCount / 2).ceil();
+            return ListView.separated(
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(
+                ExaSpacing.screenHorizontal,
+                14,
+                ExaSpacing.screenHorizontal,
+                24,
+              ),
+              itemCount: rows,
+              separatorBuilder: (_, _) =>
+                  const SizedBox(height: ExaSpacing.cardGap),
+              itemBuilder: (context, rowIndex) {
+                final first = rowIndex * 2;
+                final second = first + 1;
+                return Row(
+                  children: [
+                    Expanded(
+                      child: _shimmerCard(
+                        sweep: sweep - rowIndex * 0.22,
+                        baseColor: baseColor,
+                        midColor: midColor,
+                        shineColor: shineColor,
+                        isGrid: true,
+                      ),
+                    ),
+                    const SizedBox(width: ExaSpacing.cardGap),
+                    Expanded(
+                      child: second < widget.itemCount
+                          ? _shimmerCard(
+                              sweep: sweep - (rowIndex * 0.22 + 0.12),
+                              baseColor: baseColor,
+                              midColor: midColor,
+                              shineColor: shineColor,
+                              isGrid: true,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                );
+              },
+            );
+          }
           return ListView.separated(
+            physics: const NeverScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(
               ExaSpacing.screenHorizontal,
-              14,
+              16,
               ExaSpacing.screenHorizontal,
               24,
             ),
-            itemCount: rows,
+            itemCount: widget.itemCount,
             separatorBuilder: (_, _) =>
                 const SizedBox(height: ExaSpacing.cardGap),
-            itemBuilder: (context, rowIndex) {
-              final first = rowIndex * 2;
-              final second = first + 1;
-              return Row(
-                children: [
-                  Expanded(
-                    child: _shimmerCard(
-                      t: t,
-                      baseColor: baseColor,
-                      shineColor: shineColor,
-                      isGrid: true,
-                    ),
-                  ),
-                  const SizedBox(width: ExaSpacing.cardGap),
-                  Expanded(
-                    child: second < widget.itemCount
-                        ? _shimmerCard(
-                            t: t,
-                            baseColor: baseColor,
-                            shineColor: shineColor,
-                            isGrid: true,
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ],
-              );
-            },
+            itemBuilder: (context, index) => _shimmerCard(
+              sweep: sweep - index * 0.18,
+              baseColor: baseColor,
+              midColor: midColor,
+              shineColor: shineColor,
+              isGrid: false,
+            ),
           );
-        }
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(
-            ExaSpacing.screenHorizontal,
-            16,
-            ExaSpacing.screenHorizontal,
-            24,
-          ),
-          itemCount: widget.itemCount,
-          separatorBuilder: (_, _) => const SizedBox(height: ExaSpacing.cardGap),
-          itemBuilder: (context, _) => _shimmerCard(
-            t: t,
-            baseColor: baseColor,
-            shineColor: shineColor,
-            isGrid: false,
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 }

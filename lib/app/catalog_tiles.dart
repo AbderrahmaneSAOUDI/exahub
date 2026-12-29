@@ -20,7 +20,7 @@ class _GlassEntranceState extends State<GlassEntrance>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 360),
+    duration: const Duration(milliseconds: 420),
   );
   Timer? _delay;
   bool _started = false;
@@ -38,7 +38,7 @@ class _GlassEntranceState extends State<GlassEntrance>
     if (MediaQuery.disableAnimationsOf(context)) {
       _controller.value = 1;
     } else {
-      _delay = Timer(Duration(milliseconds: widget.index.clamp(0, 8) * 42), () {
+      _delay = Timer(Duration(milliseconds: widget.index.clamp(0, 8) * 48), () {
         if (mounted) _controller.forward();
       });
     }
@@ -56,7 +56,7 @@ class _GlassEntranceState extends State<GlassEntrance>
     if (MediaQuery.disableAnimationsOf(context)) return widget.child;
     final curved = CurvedAnimation(
       parent: _controller,
-      curve: Curves.easeOutCubic,
+      curve: Curves.easeOutQuart,
     );
     return AnimatedBuilder(
       animation: curved,
@@ -64,8 +64,11 @@ class _GlassEntranceState extends State<GlassEntrance>
       builder: (context, child) => Opacity(
         opacity: curved.value,
         child: Transform.translate(
-          offset: Offset(0, 10 * (1 - curved.value)),
-          child: child,
+          offset: Offset(0, 14 * (1 - curved.value)),
+          child: Transform.scale(
+            scale: 0.965 + 0.035 * curved.value,
+            child: child,
+          ),
         ),
       ),
     );
@@ -325,14 +328,6 @@ class AcademicModuleTile extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          Icon(
-            Directionality.of(context) == TextDirection.rtl
-                ? Icons.chevron_left_rounded
-                : Icons.chevron_right_rounded,
-            size: 20,
-            color: secondaryInk,
-          ),
         ],
       ),
     );
@@ -425,26 +420,49 @@ class DocumentTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          if (progress != null)
-            SizedBox(
-              width: 48,
-              child: GlassProgressIndicator(label: '', progress: progress),
-            )
-          else if (onRemoveSaved != null)
-            IconButton(
-              tooltip: 'Remove saved files',
-              onPressed: onRemoveSaved,
-              icon: const Icon(Icons.delete_outline_rounded),
-            )
-          else
-            trailing ??
-                Icon(
-                  isCached
-                      ? Icons.check_circle_outline_rounded
-                      : Icons.arrow_downward_rounded,
-                  size: 20,
-                  color: isCached ? solutionColor : primaryInk,
-                ),
+          AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 240),
+            switchInCurve: Curves.easeOutBack,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) =>
+                MediaQuery.disableAnimationsOf(context)
+                ? child
+                : FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.72, end: 1.0)
+                          .animate(animation),
+                      child: child,
+                    ),
+                  ),
+            child: progress != null
+                ? SizedBox(
+                    key: const ValueKey('progress'),
+                    width: 48,
+                    child: GlassProgressIndicator(label: '', progress: progress),
+                  )
+                : onRemoveSaved != null
+                ? IconButton(
+                    key: const ValueKey('remove'),
+                    tooltip: 'Remove saved files',
+                    onPressed: onRemoveSaved,
+                    icon: const Icon(Icons.delete_outline_rounded),
+                  )
+                : KeyedSubtree(
+                    key: ValueKey('status:$isCached'),
+                    child:
+                        trailing ??
+                        Icon(
+                          isCached
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.arrow_downward_rounded,
+                          size: 20,
+                          color: isCached ? solutionColor : primaryInk,
+                        ),
+                  ),
+          ),
         ],
       ),
     );
