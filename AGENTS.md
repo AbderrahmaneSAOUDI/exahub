@@ -33,3 +33,5 @@ authorized, prefix its subject with `0.days.prompts:`, as defined in
 After every completed ExaHub update, run the applicable checks, commit the
 intended changes, and immediately push the commit to the working branch on
 GitHub. This is standing authorization. Verify the remote tip after each push.
+Also, when an Android device is connected, immediately build the `android-arm64`
+release APK and install it with `adb install -r` without asking again.
