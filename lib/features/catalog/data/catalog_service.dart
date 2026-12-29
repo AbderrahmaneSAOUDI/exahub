@@ -13,29 +13,41 @@ const String catalogUrl =
     'https://raw.githubusercontent.com/AbderrahmaneSAOUDI/exahub-data/main/catalog.json';
 
 class CatalogService {
-  CatalogService({Dio? dio, PdfDownloadService? downloads})
-    : _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 4),
-              receiveTimeout: const Duration(seconds: 5),
-            ),
-          ),
-      _downloads = downloads ?? PdfDownloadService.shared;
+  CatalogService({
+    Dio? dio,
+    PdfDownloadService? downloads,
+    Directory? cacheDirectory,
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 4),
+               receiveTimeout: const Duration(seconds: 5),
+             ),
+           ),
+       _downloads = downloads ?? PdfDownloadService.shared,
+       _cacheDirectory = cacheDirectory;
 
   final Dio _dio;
   final PdfDownloadService _downloads;
+  final Directory? _cacheDirectory;
 
   Future<Catalog> loadCatalog() async {
-    final directory = await getApplicationDocumentsDirectory();
+    final directory =
+        _cacheDirectory ?? await getApplicationDocumentsDirectory();
     final cache = File('${directory.path}/catalog_cache.json');
 
     late final Catalog catalog;
     try {
       final response = await _dio.get<String>(
-        '$catalogUrl?refresh=${DateTime.now().millisecondsSinceEpoch}',
-        options: Options(responseType: ResponseType.plain),
+        '$catalogUrl?refresh=${DateTime.now().microsecondsSinceEpoch}',
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: const {
+            'Cache-Control': 'no-cache, no-store, max-age=0',
+            'Pragma': 'no-cache',
+          },
+        ),
       );
       final body = response.data;
       if (body == null || body.isEmpty)

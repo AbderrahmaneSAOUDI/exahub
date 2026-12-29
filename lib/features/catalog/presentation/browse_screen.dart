@@ -48,7 +48,9 @@ class _BrowseScreenState extends State<BrowseScreen>
       _wasBackgrounded = true;
     } else if (state == AppLifecycleState.resumed && _wasBackgrounded) {
       _wasBackgrounded = false;
-      unawaited(_refreshCatalog());
+      if (ModalRoute.of(context)?.isCurrent ?? true) {
+        unawaited(_refreshCatalog());
+      }
     }
   }
 
@@ -95,7 +97,14 @@ class _BrowseScreenState extends State<BrowseScreen>
           title: 'ExaHub',
           automaticallyImplyLeading: false,
           onTitleTap: _openAdmin,
-          actions: [AppearanceIconButton(onPressed: _openAppearance)],
+          actions: [
+            IconButton(
+              tooltip: 'Refresh catalog',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: _retry,
+            ),
+            AppearanceIconButton(onPressed: _openAppearance),
+          ],
         ),
         body: ExaMotionSwitcher(
           duration: ExaDurations.route,
@@ -331,18 +340,27 @@ class SemestersPage extends StatelessWidget {
 }
 
 class ModulePage extends StatefulWidget {
-  const ModulePage({super.key, required this.module, this.downloadService});
+  const ModulePage({
+    super.key,
+    required this.module,
+    this.downloadService,
+    this.catalogService,
+  });
 
   final Module module;
   final PdfDownloadService? downloadService;
+  final CatalogService? catalogService;
 
   @override
   State<ModulePage> createState() => _ModulePageState();
 }
 
-class _ModulePageState extends State<ModulePage> {
+class _ModulePageState extends State<ModulePage> with WidgetsBindingObserver {
   late final PdfDownloadService _downloads =
       widget.downloadService ?? PdfDownloadService.shared;
+  late final CatalogService _catalogService =
+      widget.catalogService ?? CatalogService(downloads: _downloads);
+  late Module _module = widget.module;
   String _category = 'Cours';
   String? _downloadingId;
   double? _progress;
@@ -350,9 +368,11 @@ class _ModulePageState extends State<ModulePage> {
   final _searchController = TextEditingController();
   bool _searchExpanded = false;
   String _searchQuery = '';
+  bool _wasBackgrounded = false;
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     super.dispose();
   }
@@ -360,12 +380,52 @@ class _ModulePageState extends State<ModulePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshCachedState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _wasBackgrounded = true;
+    } else if (state == AppLifecycleState.resumed && _wasBackgrounded) {
+      _wasBackgrounded = false;
+      unawaited(_refreshModule());
+    }
+  }
+
+  Future<void> _refreshModule() async {
+    try {
+      final catalog = await _catalogService.loadCatalog();
+      final module = _findModule(catalog, _module.id);
+      if (!mounted || module == null) return;
+      setState(() => _module = module);
+      await _refreshCachedState();
+    } on Object {
+      // Keep the visible catalog when refresh is unavailable.
+    }
+  }
+
+  Module? _findModule(Catalog catalog, String id) {
+    for (final faculty in catalog.faculties) {
+      for (final department in faculty.departments) {
+        for (final year in department.years) {
+          for (final semester in year.semesters) {
+            for (final module in semester.modules) {
+              if (module.id == id) return module;
+            }
+          }
+        }
+      }
+    }
+    return null;
   }
 
   Future<void> _refreshCachedState() async {
     final cached = <String>{};
-    for (final item in widget.module.exams) {
+    for (final item in _module.exams) {
       try {
         if (await _downloads.isDownloaded(item)) cached.add(item.id);
       } on Object {
@@ -429,9 +489,7 @@ class _ModulePageState extends State<ModulePage> {
         ? ExaColors.darkTextSecondary
         : ExaColors.lightTextSecondary;
 
-    final availableCategories = widget.module.exams
-        .map((e) => e.category)
-        .toSet();
+    final availableCategories = _module.exams.map((e) => e.category).toSet();
     final categories = const ['Cours', 'TD', 'TP'];
     final tabs = availableCategories.isEmpty
         ? categories
@@ -441,7 +499,7 @@ class _ModulePageState extends State<ModulePage> {
           ];
     final selectedCategory = tabs.contains(_category) ? _category : tabs.first;
     final query = _searchQuery.trim().toLowerCase();
-    final items = widget.module.exams
+    final items = _module.exams
         .where(
           (e) =>
               e.category == selectedCategory &&
@@ -458,123 +516,138 @@ class _ModulePageState extends State<ModulePage> {
 
     return LiquidGlassScaffold(
       ambientVariant: ambient,
-      appBar: LiquidGlassAppBar(title: widget.module.name),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          ExaSpacing.screenHorizontal,
-          12,
-          ExaSpacing.screenHorizontal,
-          24,
-        ),
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: LiquidGlassSegmentedControl<String>(
-                  values: tabs,
-                  selected: selectedCategory,
-                  label: (value) => value,
-                  onChanged: (value) => setState(() => _category = value),
+      appBar: LiquidGlassAppBar(
+        title: _module.name,
+        actions: [
+          IconButton(
+            tooltip: 'Refresh catalog',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: () => unawaited(_refreshModule()),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _refreshModule,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(
+            ExaSpacing.screenHorizontal,
+            12,
+            ExaSpacing.screenHorizontal,
+            24,
+          ),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: LiquidGlassSegmentedControl<String>(
+                    values: tabs,
+                    selected: selectedCategory,
+                    label: (value) => value,
+                    onChanged: (value) => setState(() => _category = value),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              LiquidGlassIconButton(
-                icon: _searchExpanded ? Icons.close_rounded : Icons.search,
-                tooltip: _searchExpanded ? 'Close search' : 'Search documents',
-                onPressed: () => setState(() {
-                  _searchExpanded = !_searchExpanded;
-                  if (!_searchExpanded) {
-                    _searchController.clear();
-                    _searchQuery = '';
-                  }
-                }),
-              ),
-            ],
-          ),
-          ClipRect(
-            child: AnimatedSize(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : ExaDurations.state,
-              curve: ExaMotionCurves.state,
-              alignment: Alignment.topCenter,
-              child: _searchExpanded
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: LiquidGlassTextField(
-                        controller: _searchController,
-                        label: 'Search in this module',
-                        hintText: 'Title or academic year',
-                        textInputAction: TextInputAction.search,
-                        onChanged: (value) =>
-                            setState(() => _searchQuery = value),
-                      ),
-                    )
-                  : const SizedBox(width: double.infinity, height: 0),
+                const SizedBox(width: 8),
+                LiquidGlassIconButton(
+                  icon: _searchExpanded ? Icons.close_rounded : Icons.search,
+                  tooltip: _searchExpanded
+                      ? 'Close search'
+                      : 'Search documents',
+                  onPressed: () => setState(() {
+                    _searchExpanded = !_searchExpanded;
+                    if (!_searchExpanded) {
+                      _searchController.clear();
+                      _searchQuery = '';
+                    }
+                  }),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 18),
-          if (items.isEmpty)
-            EmptyState(
-              message: query.isEmpty
-                  ? 'No materials in this category.'
-                  : 'No materials match your search.',
-            )
-          else ...[
-            Padding(
-              padding: const EdgeInsetsDirectional.only(bottom: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      yearsSummary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+            ClipRect(
+              child: AnimatedSize(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : ExaDurations.state,
+                curve: ExaMotionCurves.state,
+                alignment: Alignment.topCenter,
+                child: _searchExpanded
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: LiquidGlassTextField(
+                          controller: _searchController,
+                          label: 'Search in this module',
+                          hintText: 'Title or academic year',
+                          textInputAction: TextInputAction.search,
+                          onChanged: (value) =>
+                              setState(() => _searchQuery = value),
+                        ),
+                      )
+                    : const SizedBox(width: double.infinity, height: 0),
+              ),
+            ),
+            const SizedBox(height: 18),
+            if (items.isEmpty)
+              EmptyState(
+                message: query.isEmpty
+                    ? 'No materials in this category.'
+                    : 'No materials match your search.',
+              )
+            else ...[
+              Padding(
+                padding: const EdgeInsetsDirectional.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        yearsSummary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: ExaTypography.cardSubtitle(secondaryInk),
+                      ),
+                    ),
+                    Text(
+                      _countLabel(items.length, 'material', 'materials'),
                       style: ExaTypography.cardSubtitle(secondaryInk),
                     ),
-                  ),
-                  Text(
-                    _countLabel(items.length, 'material', 'materials'),
-                    style: ExaTypography.cardSubtitle(secondaryInk),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            for (var i = 0; i < items.length; i++) ...[
-              Builder(
-                builder: (context) {
-                  final item = items[i];
-                  final isDownloading = _downloadingId == item.id;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      GlassEntrance(
-                        index: i,
-                        child: DocumentTile(
-                          title: item.title,
-                          subtitle:
-                              '${_formatAcademicYear(item.academicYear)} · ${item.sizeKb} KB',
-                          hasSolution: item.solutionUrl != null,
-                          isCached: _cachedIds.contains(item.id),
-                          onTap: () => _open(item),
+              for (var i = 0; i < items.length; i++) ...[
+                Builder(
+                  builder: (context) {
+                    final item = items[i];
+                    final isDownloading = _downloadingId == item.id;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        GlassEntrance(
+                          index: i,
+                          child: DocumentTile(
+                            title: item.title,
+                            subtitle:
+                                '${_formatAcademicYear(item.academicYear)} · ${item.sizeKb} KB',
+                            hasSolution: item.solutionUrl != null,
+                            isCached: _cachedIds.contains(item.id),
+                            onTap: () => _open(item),
+                          ),
                         ),
-                      ),
-                      if (isDownloading) ...[
-                        const SizedBox(height: 16),
-                        GlassProgressIndicator(
-                          label: 'Downloading',
-                          progress: _progress,
-                        ),
+                        if (isDownloading) ...[
+                          const SizedBox(height: 16),
+                          GlassProgressIndicator(
+                            label: 'Downloading',
+                            progress: _progress,
+                          ),
+                        ],
                       ],
-                    ],
-                  );
-                },
-              ),
-              if (i != items.length - 1)
-                const SizedBox(height: ExaSpacing.cardGap),
+                    );
+                  },
+                ),
+                if (i != items.length - 1)
+                  const SizedBox(height: ExaSpacing.cardGap),
+              ],
             ],
           ],
-        ],
+        ),
       ),
     );
   }

@@ -108,9 +108,101 @@ void main() {
     await tester.pumpAndSettle();
     expect(loads, 2);
 
-    await tester.drag(find.byType(ListView), const Offset(0, 350));
+    await tester.tap(find.byTooltip('Refresh catalog'));
     await tester.pumpAndSettle();
     expect(loads, 3);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 350));
+    await tester.pumpAndSettle();
+    expect(loads, 4);
+  });
+
+  testWidgets('ModulePage replaces visible catalog data after app resume', (
+    tester,
+  ) async {
+    const originalModule = Module(
+      id: 'test-module',
+      name: 'Test module',
+      exams: [
+        ExamItem(
+          id: 'test-document',
+          title: 'Old acceptance title',
+          academicYear: '2025-2026',
+          category: 'Cours',
+          pdfUrl: 'https://example.invalid/test.pdf',
+          sizeKb: 1,
+        ),
+      ],
+    );
+    const updatedModule = Module(
+      id: 'test-module',
+      name: 'Test module',
+      exams: [
+        ExamItem(
+          id: 'test-document',
+          title: 'New acceptance title',
+          academicYear: '2025-2026',
+          category: 'Cours',
+          pdfUrl: 'https://example.invalid/test.pdf',
+          sizeKb: 1,
+        ),
+      ],
+    );
+    final updatedCatalog = Catalog(
+      faculties: [
+        Faculty(
+          id: 'fst',
+          name: 'FST',
+          departments: [
+            Department(
+              id: 'mi',
+              name: 'MI',
+              years: [
+                YearLevel(
+                  id: 'l1',
+                  name: 'L1',
+                  semesters: [
+                    Semester(
+                      id: 's1',
+                      name: 'S1',
+                      modules: const [updatedModule],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    var loads = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.dark),
+        home: ModulePage(
+          module: originalModule,
+          catalogService: _CallbackCatalogService(() async {
+            loads++;
+            return updatedCatalog;
+          }),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Old acceptance title'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(loads, 1);
+    expect(find.text('New acceptance title'), findsOneWidget);
+    expect(find.text('Old acceptance title'), findsNothing);
+
+    await tester.tap(find.byTooltip('Refresh catalog'));
+    await tester.pumpAndSettle();
+    expect(loads, 2);
   });
 
   testWidgets(

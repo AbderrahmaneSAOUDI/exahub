@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:ExaHub/features/catalog/data/catalog_service.dart';
@@ -69,6 +70,39 @@ void main() {
       expect(moved.path, replaced.path);
     },
   );
+
+  test('catalog refresh explicitly revalidates the remote response', () async {
+    RequestOptions? captured;
+    final dio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            captured = options;
+            handler.resolve(
+              Response<String>(
+                requestOptions: options,
+                statusCode: HttpStatus.ok,
+                data: jsonEncode(const Catalog(faculties: []).toJson()),
+              ),
+            );
+          },
+        ),
+      );
+    final service = CatalogService(
+      dio: dio,
+      downloads: PdfDownloadService(downloadDirectory: directory),
+      cacheDirectory: directory,
+    );
+
+    await service.loadCatalog();
+
+    expect(captured?.uri.queryParameters['refresh'], isNotEmpty);
+    final headers = captured!.headers.map(
+      (key, value) => MapEntry(key.toLowerCase(), value),
+    );
+    expect(headers['cache-control'], 'no-cache, no-store, max-age=0');
+    expect(headers['pragma'], 'no-cache');
+  });
 
   test(
     'updates solutions and removes cached files after confirmed deletion',
