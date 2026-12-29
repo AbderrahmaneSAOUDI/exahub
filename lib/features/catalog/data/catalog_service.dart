@@ -62,7 +62,7 @@ class CatalogService {
     late final Catalog catalog;
     try {
       final response = await _dio.get<String>(
-        '$catalogUrl?ref=main',
+        '$catalogUrl?ref=main&refresh=${DateTime.now().microsecondsSinceEpoch}',
         options: Options(
           responseType: ResponseType.plain,
           headers: _githubRawHeaders,

@@ -100,6 +100,10 @@ void main() {
 
       expect(captured?.uri.host, 'api.github.com');
       expect(captured?.uri.queryParameters['ref'], 'main');
+      expect(
+        int.tryParse(captured!.uri.queryParameters['refresh'] ?? ''),
+        isNotNull,
+      );
       final headers = captured!.headers.map(
         (key, value) => MapEntry(key.toLowerCase(), value),
       );
