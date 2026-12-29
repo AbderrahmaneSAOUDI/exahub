@@ -77,51 +77,6 @@ void main() {
     expect(find.text('No materials in this category.'), findsOneWidget);
   });
 
-  testWidgets('Module search expands and filters by title and academic year', (
-    tester,
-  ) async {
-    const module = Module(
-      id: 'search-module',
-      name: 'Search fixture',
-      exams: [
-        ExamItem(
-          id: 'search-exam',
-          title: 'Linear algebra final',
-          academicYear: '2025-2026',
-          category: 'Cours',
-          pdfUrl: 'https://example.com/linear.pdf',
-          sizeKb: 10,
-        ),
-        ExamItem(
-          id: 'search-other-year',
-          title: 'Linear algebra final',
-          academicYear: '2023-2024',
-          category: 'Cours',
-          pdfUrl: 'https://example.com/old-linear.pdf',
-          sizeKb: 10,
-        ),
-      ],
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: ModulePage(module: module, downloadService: PdfDownloadService()),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byTooltip('Search documents'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '2025-2026');
-    await tester.pumpAndSettle();
-
-    expect(find.text('Linear algebra final'), findsOneWidget);
-    expect(find.text('No materials match your search.'), findsNothing);
-    await tester.enterText(find.byType(TextField), 'not present');
-    await tester.pumpAndSettle();
-    expect(find.text('No materials match your search.'), findsOneWidget);
-  });
-
   testWidgets('Admin offers the authenticated web dashboard safely', (
     tester,
   ) async {

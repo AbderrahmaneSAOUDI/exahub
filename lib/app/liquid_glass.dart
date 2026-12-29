@@ -1541,6 +1541,7 @@ class LiquidGlassIconButton extends StatelessWidget {
     this.iconSize = 20,
     this.foregroundColor,
     this.plain = false,
+    this.iconChild,
   });
 
   final IconData icon;
@@ -1550,6 +1551,7 @@ class LiquidGlassIconButton extends StatelessWidget {
   final double iconSize;
   final Color? foregroundColor;
   final bool plain;
+  final Widget? iconChild;
 
   @override
   Widget build(BuildContext context) {
@@ -1557,13 +1559,10 @@ class LiquidGlassIconButton extends StatelessWidget {
     final fg =
         foregroundColor ??
         (dark ? ExaColors.darkTextPrimary : ExaColors.lightTextPrimary);
+    final glyph = iconChild ?? Icon(icon, size: iconSize, color: fg);
 
     final inner = plain
-        ? SizedBox(
-            width: 48,
-            height: 48,
-            child: Icon(icon, size: iconSize, color: fg),
-          )
+        ? SizedBox(width: 48, height: 48, child: glyph)
         : SizedBox(
             width: 48,
             height: 48,
@@ -1574,7 +1573,7 @@ class LiquidGlassIconButton extends StatelessWidget {
                 child: LiquidGlassSurface(
                   variant: LiquidGlassVariant.control,
                   radius: ExaRadii.pill,
-                  child: Center(child: Icon(icon, size: iconSize, color: fg)),
+                  child: Center(child: glyph),
                 ),
               ),
             ),
@@ -2605,8 +2604,9 @@ class GlassProgressIndicator extends StatelessWidget {
 
 /// Calm glass skeleton cards matching reference screen 16 (Catalog loading).
 class GlassSkeleton extends StatefulWidget {
-  const GlassSkeleton({super.key, this.itemCount = 3});
+  const GlassSkeleton({super.key, this.itemCount = 3, this.isGrid = false});
   final int itemCount;
+  final bool isGrid;
 
   @override
   State<GlassSkeleton> createState() => _GlassSkeletonState();
@@ -2636,20 +2636,159 @@ class _GlassSkeletonState extends State<GlassSkeleton>
     super.dispose();
   }
 
+  Widget _shimmerCard({
+    required double t,
+    required Color baseColor,
+    required Color shineColor,
+    required bool isGrid,
+  }) => LiquidGlassSurface(
+    variant: LiquidGlassVariant.card,
+    radius: ExaRadii.card,
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    child: ShaderMask(
+      blendMode: BlendMode.srcATop,
+      shaderCallback: (bounds) => LinearGradient(
+        begin: Alignment(t - 0.9, 0),
+        end: Alignment(t + 0.9, 0),
+        colors: [baseColor, shineColor, baseColor],
+        stops: const [0.0, 0.5, 1.0],
+      ).createShader(bounds),
+      child: isGrid
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: baseColor,
+                    borderRadius: BorderRadius.circular(ExaRadii.tile),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                FractionallySizedBox(
+                  widthFactor: 0.78,
+                  child: Container(
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: baseColor,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FractionallySizedBox(
+                  widthFactor: 0.48,
+                  child: Container(
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: baseColor,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: baseColor,
+                    borderRadius: BorderRadius.circular(ExaRadii.tile),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FractionallySizedBox(
+                        widthFactor: 0.62,
+                        child: Container(
+                          height: 11,
+                          decoration: BoxDecoration(
+                            color: baseColor,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      FractionallySizedBox(
+                        widthFactor: 0.42,
+                        child: Container(
+                          height: 9,
+                          decoration: BoxDecoration(
+                            color: baseColor,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final baseColor = dark
-        ? Colors.white.withValues(alpha: 0.11)
-        : const Color(0xFF9EB3C8).withValues(alpha: 0.24);
+        ? Colors.white.withValues(alpha: 0.14)
+        : const Color(0xFF9EB3C8).withValues(alpha: 0.28);
     final shineColor = dark
-        ? Colors.white.withValues(alpha: 0.18)
-        : Colors.white.withValues(alpha: 0.52);
+        ? Colors.white.withValues(alpha: 0.30)
+        : Colors.white.withValues(alpha: 0.72);
 
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
         final t = _controller.value * 2 - 1;
+        if (widget.isGrid) {
+          final rows = (widget.itemCount / 2).ceil();
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(
+              ExaSpacing.screenHorizontal,
+              14,
+              ExaSpacing.screenHorizontal,
+              24,
+            ),
+            itemCount: rows,
+            separatorBuilder: (_, _) =>
+                const SizedBox(height: ExaSpacing.cardGap),
+            itemBuilder: (context, rowIndex) {
+              final first = rowIndex * 2;
+              final second = first + 1;
+              return Row(
+                children: [
+                  Expanded(
+                    child: _shimmerCard(
+                      t: t,
+                      baseColor: baseColor,
+                      shineColor: shineColor,
+                      isGrid: true,
+                    ),
+                  ),
+                  const SizedBox(width: ExaSpacing.cardGap),
+                  Expanded(
+                    child: second < widget.itemCount
+                        ? _shimmerCard(
+                            t: t,
+                            baseColor: baseColor,
+                            shineColor: shineColor,
+                            isGrid: true,
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              );
+            },
+          );
+        }
         return ListView.separated(
           padding: const EdgeInsets.fromLTRB(
             ExaSpacing.screenHorizontal,
@@ -2659,60 +2798,11 @@ class _GlassSkeletonState extends State<GlassSkeleton>
           ),
           itemCount: widget.itemCount,
           separatorBuilder: (_, _) => const SizedBox(height: ExaSpacing.cardGap),
-          itemBuilder: (context, _) => LiquidGlassSurface(
-            variant: LiquidGlassVariant.card,
-            radius: ExaRadii.card,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            child: ShaderMask(
-              blendMode: BlendMode.srcATop,
-              shaderCallback: (bounds) => LinearGradient(
-                begin: Alignment(t - 0.8, 0),
-                end: Alignment(t + 0.8, 0),
-                colors: [baseColor, shineColor, baseColor],
-                stops: const [0.0, 0.5, 1.0],
-              ).createShader(bounds),
-              child: Row(
-                children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: baseColor,
-                      borderRadius: BorderRadius.circular(ExaRadii.tile),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        FractionallySizedBox(
-                          widthFactor: 0.62,
-                          child: Container(
-                            height: 11,
-                            decoration: BoxDecoration(
-                              color: baseColor,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        FractionallySizedBox(
-                          widthFactor: 0.42,
-                          child: Container(
-                            height: 9,
-                            decoration: BoxDecoration(
-                              color: baseColor,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          itemBuilder: (context, _) => _shimmerCard(
+            t: t,
+            baseColor: baseColor,
+            shineColor: shineColor,
+            isGrid: false,
           ),
         );
       },

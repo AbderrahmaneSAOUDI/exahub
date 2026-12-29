@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -13,12 +14,14 @@ class PdfViewerScreen extends StatefulWidget {
     super.key,
     required this.item,
     required this.initialFile,
+    this.initialSolutionFile,
     this.downloadService,
     this.customPdfBuilder,
   });
 
   final ExamItem item;
   final File initialFile;
+  final File? initialSolutionFile;
   final PdfDownloadService? downloadService;
 
   /// Optional test hook allowing visual capture without platform PDF views.
@@ -31,47 +34,66 @@ class PdfViewerScreen extends StatefulWidget {
 class _PdfViewerScreenState extends State<PdfViewerScreen> {
   late final PdfDownloadService _downloads =
       widget.downloadService ?? PdfDownloadService.shared;
-  late File _file;
+  late final File _examFile = widget.initialFile;
+  File? _solutionFile;
   bool _solution = false;
-  bool _switching = false;
-  int? _pages;
-  int _page = 0;
+  bool _loadingSolution = false;
 
   @override
   void initState() {
     super.initState();
-    _file = widget.initialFile;
-    if (widget.customPdfBuilder != null) {
-      _pages = 1;
-      _page = 0;
+    _solutionFile = widget.initialSolutionFile;
+    if (_solutionFile == null && widget.item.solutionUrl != null) {
+      unawaited(_preloadLocalSolution());
     }
   }
 
+  Future<void> _preloadLocalSolution() async {
+    final local = await _downloads.getLocalSolutionFileIfExists(widget.item);
+    if (!mounted || local == null || _solutionFile != null) return;
+    setState(() => _solutionFile = local);
+  }
+
   Future<void> _selectSolution(bool showSolution) async {
-    if (_switching || showSolution == _solution) return;
-    if (showSolution && widget.item.solutionUrl == null) return;
-    setState(() => _switching = true);
+    if (showSolution == _solution) return;
+    if (!showSolution) {
+      setState(() => _solution = false);
+      return;
+    }
+    if (widget.item.solutionUrl == null) return;
+
+    // Instant switch when solution file is already available locally.
+    if (_solutionFile != null) {
+      setState(() => _solution = true);
+      return;
+    }
+
+    final local = await _downloads.getLocalSolutionFileIfExists(widget.item);
+    if (!mounted) return;
+    if (local != null) {
+      setState(() {
+        _solutionFile = local;
+        _solution = true;
+      });
+      return;
+    }
+
+    if (_loadingSolution) return;
+    setState(() => _loadingSolution = true);
     try {
-      final File target;
-      if (showSolution) {
-        target = await _downloads.downloadSolution(
-          widget.item,
-          onProgress: (_, _) {},
-        );
-      } else {
-        target = await _downloads.download(widget.item, onProgress: (_, _) {});
-      }
+      final downloaded = await _downloads.downloadSolution(
+        widget.item,
+        onProgress: (_, _) {},
+      );
       if (!mounted) return;
       setState(() {
-        _file = target;
-        _solution = showSolution;
-        _switching = false;
-        _pages = widget.customPdfBuilder != null ? 1 : null;
-        _page = 0;
+        _solutionFile = downloaded;
+        _solution = true;
+        _loadingSolution = false;
       });
     } catch (error) {
       if (mounted) {
-        setState(() => _switching = false);
+        setState(() => _loadingSolution = false);
         final message = switch (error) {
           PdfNotFoundException() =>
             'This file is no longer published. Refresh the catalog.',
@@ -87,12 +109,6 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final primaryInk = dark
-        ? ExaColors.darkTextPrimary
-        : ExaColors.lightTextPrimary;
-    final secondaryInk = dark
-        ? ExaColors.darkTextSecondary
-        : ExaColors.lightTextSecondary;
     final sizeKb = _solution
         ? (widget.item.solutionSizeKb ?? 0)
         : widget.item.sizeKb;
@@ -127,91 +143,66 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
           ExaSpacing.screenHorizontal,
           10,
           ExaSpacing.screenHorizontal,
-          14,
+          16,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (dark ? Colors.black : ExaColors.navy).withValues(
-                        alpha: dark ? 0.42 : 0.10,
-                      ),
-                      blurRadius: 22,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: [
+              BoxShadow(
+                color: (dark ? Colors.black : ExaColors.navy).withValues(
+                  alpha: dark ? 0.42 : 0.10,
                 ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: Stack(
-                    fit: StackFit.expand,
+                blurRadius: 22,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (widget.customPdfBuilder != null)
+                  widget.customPdfBuilder!(context)
+                else
+                  IndexedStack(
+                    index: _solution && _solutionFile != null ? 1 : 0,
                     children: [
-                      if (widget.customPdfBuilder != null)
-                        widget.customPdfBuilder!(context)
-                      else
+                      PDFView(
+                        key: ValueKey('exam:${_examFile.path}'),
+                        filePath: _examFile.path,
+                        enableSwipe: true,
+                        swipeHorizontal: false,
+                        autoSpacing: true,
+                        pageFling: true,
+                        backgroundColor: Colors.white,
+                      ),
+                      if (_solutionFile case final solutionFile?)
                         PDFView(
-                          key: ValueKey(_file.path),
-                          filePath: _file.path,
+                          key: ValueKey('solution:${solutionFile.path}'),
+                          filePath: solutionFile.path,
                           enableSwipe: true,
                           swipeHorizontal: false,
                           autoSpacing: true,
                           pageFling: true,
                           backgroundColor: Colors.white,
-                          onRender: (pages) {
-                            if (mounted) setState(() => _pages = pages);
-                          },
-                          onPageChanged: (page, pages) {
-                            if (mounted) {
-                              setState(() {
-                                _page = page ?? 0;
-                                _pages = pages;
-                              });
-                            }
-                          },
-                        ),
-                      if (_switching)
-                        ColoredBox(
-                          color: Colors.white.withValues(alpha: 0.72),
-                          child: const Center(
-                            child: CircularProgressIndicator(strokeWidth: 2.2),
-                          ),
-                        ),
+                        )
+                      else
+                        const ColoredBox(color: Colors.white),
                     ],
                   ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (_pages != null && _pages! > 0)
-              Center(
-                child: Text(
-                  '${_page + 1} / $_pages',
-                  style: ExaTypography.body(primaryInk).copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                if (_loadingSolution)
+                  ColoredBox(
+                    color: Colors.white.withValues(alpha: 0.72),
+                    child: const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2.2),
+                    ),
                   ),
-                ),
-              )
-            else
-              Center(
-                child: Text(
-                  '—',
-                  style: ExaTypography.cardSubtitle(secondaryInk),
-                ),
-              ),
-            const SizedBox(height: 12),
-            Divider(
-              height: 1,
-              thickness: 0.8,
-              color: dark ? ExaColors.darkDivider : ExaColors.lightDivider,
+              ],
             ),
-            const SizedBox(height: 4),
-          ],
+          ),
         ),
       ),
     );

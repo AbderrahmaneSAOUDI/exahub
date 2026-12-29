@@ -22,39 +22,16 @@ class BrowseScreen extends StatefulWidget {
   State<BrowseScreen> createState() => _BrowseScreenState();
 }
 
-class _BrowseScreenState extends State<BrowseScreen>
-    with WidgetsBindingObserver {
+class _BrowseScreenState extends State<BrowseScreen> {
   late final CatalogService _service =
       widget.catalogService ?? CatalogService();
   late Future<Catalog> _catalog;
   int _titleTaps = 0;
-  bool _wasBackgrounded = false;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _catalog = _service.loadCatalog();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached) {
-      _wasBackgrounded = true;
-    } else if (state == AppLifecycleState.resumed && _wasBackgrounded) {
-      _wasBackgrounded = false;
-      if (ModalRoute.of(context)?.isCurrent ?? true) {
-        unawaited(_refreshCatalog());
-      }
-    }
+    _catalog = _service.loadCachedCatalog();
   }
 
   Future<void> _refreshCatalog() async {
@@ -79,7 +56,6 @@ class _BrowseScreenState extends State<BrowseScreen>
       _titleTaps = 0;
       await Navigator.of(context)
           .push(buildGlassRoute<void>(builder: (_) => const AdminScreen()));
-      if (mounted) _retry();
     }
   }
 
@@ -129,19 +105,51 @@ class _BrowseScreenState extends State<BrowseScreen>
 
   Widget _appearanceButton() => ValueListenableBuilder<ThemeMode>(
     valueListenable: appThemeMode,
-    builder: (context, mode, _) => LiquidGlassIconButton(
-      icon: switch (mode) {
+    builder: (context, mode, _) {
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final fg = dark ? ExaColors.darkTextPrimary : ExaColors.lightTextPrimary;
+      final icon = switch (mode) {
         ThemeMode.system => Icons.brightness_auto_rounded,
         ThemeMode.dark => Icons.dark_mode_rounded,
         ThemeMode.light => Icons.light_mode_rounded,
-      },
-      tooltip: switch (mode) {
-        ThemeMode.system => 'Appearance: auto',
-        ThemeMode.dark => 'Appearance: dark',
-        ThemeMode.light => 'Appearance: light',
-      },
-      onPressed: _cycleAppearance,
-    ),
+      };
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      return LiquidGlassIconButton(
+        icon: icon,
+        tooltip: switch (mode) {
+          ThemeMode.system => 'Appearance: auto',
+          ThemeMode.dark => 'Appearance: dark',
+          ThemeMode.light => 'Appearance: light',
+        },
+        iconChild: AnimatedSwitcher(
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 300),
+          switchInCurve: Curves.easeOutBack,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) => reduceMotion
+              ? child
+              : FadeTransition(
+                  opacity: animation,
+                  child: ScaleTransition(
+                    scale: Tween<double>(
+                      begin: 0.55,
+                      end: 1.0,
+                    ).animate(animation),
+                    child: RotationTransition(
+                      turns: Tween<double>(
+                        begin: -0.25,
+                        end: 0.0,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                ),
+          child: Icon(icon, key: ValueKey(mode), size: 20, color: fg),
+        ),
+        onPressed: _cycleAppearance,
+      );
+    },
   );
 
   @override
@@ -173,7 +181,11 @@ class _BrowseScreenState extends State<BrowseScreen>
         body: ExaMotionSwitcher(
           duration: ExaDurations.route,
           child: isLoading
-              ? const GlassSkeleton(key: ValueKey('loading'), itemCount: 3)
+              ? const GlassSkeleton(
+                  key: ValueKey('loading'),
+                  itemCount: 4,
+                  isGrid: true,
+                )
               : isError
               ? ErrorState(
                   key: const ValueKey('error'),
@@ -182,16 +194,56 @@ class _BrowseScreenState extends State<BrowseScreen>
                   primaryLabel: 'Try again',
                   onPrimary: _retry,
                 )
-              : RefreshIndicator(
-                  onRefresh: _refreshCatalog,
-                  child: _FacultiesView(
-                    key: const ValueKey('catalog'),
-                    catalog: snapshot.requireData,
-                  ),
+              : _FacultiesView(
+                  key: const ValueKey('catalog'),
+                  catalog: snapshot.requireData,
                 ),
         ),
       );
     },
+  );
+}
+
+class _TwoColumnGrid extends StatelessWidget {
+  const _TwoColumnGrid({
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final int itemCount;
+  final Widget Function(BuildContext context, int index) itemBuilder;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    physics: const AlwaysScrollableScrollPhysics(),
+    padding: const EdgeInsets.fromLTRB(
+      ExaSpacing.screenHorizontal,
+      14,
+      ExaSpacing.screenHorizontal,
+      24,
+    ),
+    children: [
+      for (var i = 0; i < itemCount; i += 2) ...[
+        GlassEntrance(
+          index: i,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: itemBuilder(context, i)),
+                const SizedBox(width: ExaSpacing.cardGap),
+                Expanded(
+                  child: i + 1 < itemCount
+                      ? itemBuilder(context, i + 1)
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (i + 2 < itemCount) const SizedBox(height: ExaSpacing.cardGap),
+      ],
+    ],
   );
 }
 
@@ -202,60 +254,43 @@ class _FacultiesView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final faculties = catalog.faculties;
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(
-        ExaSpacing.screenHorizontal,
-        14,
-        ExaSpacing.screenHorizontal,
-        24,
-      ),
-      children: [
-        if (faculties.isEmpty)
-          const EmptyState(message: 'No faculties available.')
-        else
-          for (var i = 0; i < faculties.length; i += 2) ...[
-            GlassEntrance(
-              index: i,
-              child: Row(
-                children: [
-                  for (final j in [i, i + 1])
-                    if (j < faculties.length)
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsetsDirectional.only(
-                            end: j == i ? 6 : 0,
-                            start: j == i + 1 ? 6 : 0,
-                          ),
-                          child: AcademicYearTile(
-                            code: _facultyCode(faculties[j].id),
-                            title: _facultyDisplayName(
-                              faculties[j].id,
-                              faculties[j].name,
-                            ),
-                            subtitle: _countLabel(
-                              faculties[j].departments.length,
-                              'department',
-                              'departments',
-                            ),
-                            tileTopColor: const Color(0xFF1A3A8C),
-                            tileBottomColor: const Color(0xFF010B33),
-                            onTap: () => Navigator.of(context).push(
-                              buildGlassRoute<void>(
-                                builder: (_) =>
-                                    DepartmentsPage(faculty: faculties[j]),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                ],
-              ),
+    if (faculties.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          ExaSpacing.screenHorizontal,
+          14,
+          ExaSpacing.screenHorizontal,
+          24,
+        ),
+        children: const [EmptyState(message: 'No faculties available.')],
+      );
+    }
+    return _TwoColumnGrid(
+      itemCount: faculties.length,
+      itemBuilder: (context, index) {
+        final faculty = faculties[index];
+        return AcademicGridTile(
+          code: _facultyCode(faculty.id),
+          title: _facultyDisplayName(faculty.id, faculty.name),
+          subtitle: _countLabel(
+            faculty.departments.length,
+            'department',
+            'departments',
+          ),
+          tileTopColor: index.isEven
+              ? const Color(0xFF1A3A8C)
+              : const Color(0xFF536EA3),
+          tileBottomColor: index.isEven
+              ? const Color(0xFF010B33)
+              : const Color(0xFF283D6D),
+          onTap: () => Navigator.of(context).push(
+            buildGlassRoute<void>(
+              builder: (_) => DepartmentsPage(faculty: faculty),
             ),
-            if (i != faculties.length - 1)
-              const SizedBox(height: ExaSpacing.cardGap),
-          ],
-      ],
+          ),
+        );
+      },
     );
   }
 }
@@ -272,64 +307,44 @@ class DepartmentsPage extends StatelessWidget {
       appBar: LiquidGlassAppBar(
         title: _facultyDisplayName(faculty.id, faculty.name),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          ExaSpacing.screenHorizontal,
-          14,
-          ExaSpacing.screenHorizontal,
-          24,
-        ),
-        children: [
-          if (departments.isEmpty)
-            const EmptyState(message: 'No departments available.')
-          else
-            for (var i = 0; i < departments.length; i += 2) ...[
-              GlassEntrance(
-                index: i,
-                child: Row(
-                  children: [
-                    for (final j in [i, i + 1])
-                      if (j < departments.length)
-                        Expanded(
-                          child: Padding(
-                            padding: EdgeInsetsDirectional.only(
-                              end: j == i ? 6 : 0,
-                              start: j == i + 1 ? 6 : 0,
-                            ),
-                            child: AcademicYearTile(
-                              code: _departmentCode(departments[j].id),
-                              title: _departmentDisplayName(
-                                departments[j].id,
-                                departments[j].name,
-                              ),
-                              subtitle: _countLabel(
-                                departments[j].years.length,
-                                'year',
-                                'years',
-                              ),
-                              tileTopColor: j.isEven
-                                  ? const Color(0xFF536EA3)
-                                  : const Color(0xFF1A3A8C),
-                              tileBottomColor: j.isEven
-                                  ? const Color(0xFF283D6D)
-                                  : const Color(0xFF010B33),
-                              onTap: () => Navigator.of(context).push(
-                                buildGlassRoute<void>(
-                                  builder: (_) =>
-                                      YearsPage(department: departments[j]),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                  ],
-                ),
+      body: departments.isEmpty
+          ? ListView(
+              padding: const EdgeInsets.fromLTRB(
+                ExaSpacing.screenHorizontal,
+                14,
+                ExaSpacing.screenHorizontal,
+                24,
               ),
-              if (i + 2 < departments.length)
-                const SizedBox(height: ExaSpacing.cardGap),
-            ],
-        ],
-      ),
+              children: const [
+                EmptyState(message: 'No departments available.'),
+              ],
+            )
+          : _TwoColumnGrid(
+              itemCount: departments.length,
+              itemBuilder: (context, index) {
+                final department = departments[index];
+                return AcademicGridTile(
+                  code: _departmentCode(department.id),
+                  title: _departmentDisplayName(department.id, department.name),
+                  subtitle: _countLabel(
+                    department.years.length,
+                    'year',
+                    'years',
+                  ),
+                  tileTopColor: index.isEven
+                      ? const Color(0xFF536EA3)
+                      : const Color(0xFF1A3A8C),
+                  tileBottomColor: index.isEven
+                      ? const Color(0xFF283D6D)
+                      : const Color(0xFF010B33),
+                  onTap: () => Navigator.of(context).push(
+                    buildGlassRoute<void>(
+                      builder: (_) => YearsPage(department: department),
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 }
@@ -380,180 +395,345 @@ class YearsPage extends StatelessWidget {
   }
 }
 
-class SemestersPage extends StatelessWidget {
+class SemestersPage extends StatefulWidget {
   const SemestersPage({super.key, required this.year});
   final YearLevel year;
 
   @override
-  Widget build(BuildContext context) => LiquidGlassScaffold(
-    ambientVariant: AmbientVariant.catalog,
-    appBar: LiquidGlassAppBar(title: year.name),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(
-        ExaSpacing.screenHorizontal,
-        14,
-        ExaSpacing.screenHorizontal,
-        24,
-      ),
-      children: [
-        if (year.semesters.isEmpty)
-          const EmptyState(message: 'No semesters available.')
-        else
-          for (var s = 0; s < year.semesters.length; s++) ...[
-            if (s > 0) const SizedBox(height: ExaSpacing.sectionGap + 4),
-            _SectionLabel(_semesterDisplayName(year.semesters[s].name)),
-            if (year.semesters[s].modules.isEmpty)
-              const EmptyState(message: 'No modules in this semester.')
-            else
-              for (var m = 0; m < year.semesters[s].modules.length; m++) ...[
-                Builder(
-                  builder: (context) {
-                    final module = year.semesters[s].modules[m];
-                    return GlassEntrance(
-                      index: m,
-                      child: AcademicModuleTile(
-                        code: AcademicModuleTile.monogramFor(module.name),
-                        title: module.name,
-                        subtitle: _moduleSubtitle(module),
-                        alternateTone: s.isOdd,
-                        onTap: () => Navigator.of(context).push(
-                          buildGlassRoute<void>(
-                            builder: (_) => ModulePage(module: module),
+  State<SemestersPage> createState() => _SemestersPageState();
+}
+
+class _SemestersPageState extends State<SemestersPage> {
+  int _selectedIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final semesters = widget.year.semesters;
+    final selectedIndex = semesters.isEmpty
+        ? 0
+        : _selectedIndex.clamp(0, semesters.length - 1);
+    final activeSemester = semesters.isEmpty ? null : semesters[selectedIndex];
+    final hasMultiple = semesters.length > 1;
+
+    return LiquidGlassScaffold(
+      ambientVariant: selectedIndex.isEven
+          ? AmbientVariant.catalog
+          : AmbientVariant.years,
+      appBar: LiquidGlassAppBar(title: widget.year.name),
+      body: semesters.isEmpty
+          ? ListView(
+              padding: const EdgeInsets.fromLTRB(
+                ExaSpacing.screenHorizontal,
+                14,
+                ExaSpacing.screenHorizontal,
+                24,
+              ),
+              children: const [EmptyState(message: 'No semesters available.')],
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(
+                ExaSpacing.screenHorizontal,
+                12,
+                ExaSpacing.screenHorizontal,
+                24,
+              ),
+              children: [
+                if (hasMultiple) ...[
+                  LiquidGlassSegmentedControl<int>(
+                    values: [for (var i = 0; i < semesters.length; i++) i],
+                    selected: selectedIndex,
+                    label: (index) => _semesterDisplayName(semesters[index].name),
+                    onChanged: (index) => setState(() => _selectedIndex = index),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                if (activeSemester != null)
+                  ExaMotionSwitcher(
+                    duration: ExaDurations.state,
+                    child: Column(
+                      key: ValueKey('${activeSemester.id}-$selectedIndex'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _SemesterSummaryCard(
+                          code: activeSemester.name.trim().toUpperCase(),
+                          title: hasMultiple
+                              ? null
+                              : _semesterDisplayName(activeSemester.name),
+                          moduleCount: activeSemester.modules.length,
+                          materialCount: activeSemester.modules.fold<int>(
+                            0,
+                            (sum, m) => sum + m.exams.length,
                           ),
+                          alternateTone: selectedIndex.isOdd,
                         ),
-                      ),
-                    );
-                  },
-                ),
-                if (m != year.semesters[s].modules.length - 1)
-                  const SizedBox(height: ExaSpacing.cardGap),
+                        const SizedBox(height: 14),
+                        if (activeSemester.modules.isEmpty)
+                          const EmptyState(
+                            message: 'No modules in this semester.',
+                          )
+                        else
+                          for (var m = 0;
+                              m < activeSemester.modules.length;
+                              m++) ...[
+                            Builder(
+                              builder: (context) {
+                                final module = activeSemester.modules[m];
+                                return GlassEntrance(
+                                  index: m,
+                                  child: AcademicModuleTile(
+                                    code: AcademicModuleTile.monogramFor(
+                                      module.name,
+                                    ),
+                                    title: module.name,
+                                    subtitle: _moduleSubtitle(module),
+                                    alternateTone: selectedIndex.isOdd,
+                                    onTap: () => Navigator.of(context).push(
+                                      buildGlassRoute<void>(
+                                        builder: (_) =>
+                                            ModulePage(module: module),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                            if (m != activeSemester.modules.length - 1)
+                              const SizedBox(height: ExaSpacing.cardGap),
+                          ],
+                      ],
+                    ),
+                  ),
               ],
-          ],
-      ],
-    ),
-  );
+            ),
+    );
+  }
+}
+
+class _SemesterSummaryCard extends StatelessWidget {
+  const _SemesterSummaryCard({
+    required this.code,
+    required this.moduleCount,
+    required this.materialCount,
+    required this.alternateTone,
+    this.title,
+  });
+
+  final String code;
+  final String? title;
+  final int moduleCount;
+  final int materialCount;
+  final bool alternateTone;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final primaryInk = dark
+        ? ExaColors.darkTextPrimary
+        : ExaColors.lightTextPrimary;
+    final secondaryInk = dark
+        ? ExaColors.darkTextSecondary
+        : ExaColors.lightTextSecondary;
+    final summary =
+        '${_countLabel(moduleCount, 'module', 'modules')} · '
+        '${_countLabel(materialCount, 'material', 'materials')}';
+
+    return LiquidGlassSurface(
+      variant: LiquidGlassVariant.surface,
+      radius: ExaRadii.card,
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 14, 10),
+      child: Row(
+        children: [
+          LiquidGlassIconTile(
+            label: code.length <= 3 ? code : code.substring(0, 3),
+            labelSize: 13.5,
+            size: 38,
+            radius: 10,
+            topColor: alternateTone
+                ? const Color(0xFF5B8A50)
+                : const Color(0xFF1A3A8C),
+            bottomColor: alternateTone
+                ? const Color(0xFF305328)
+                : const Color(0xFF010B33),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (title != null) ...[
+                  Text(
+                    title!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: ExaTypography.cardTitle(primaryInk),
+                  ),
+                  const SizedBox(height: 2),
+                ],
+                Text(
+                  summary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: title == null
+                      ? ExaTypography.cardTitle(primaryInk)
+                      : ExaTypography.cardSubtitle(secondaryInk),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class ModulePage extends StatefulWidget {
-  const ModulePage({
-    super.key,
-    required this.module,
-    this.downloadService,
-    this.catalogService,
-  });
+  const ModulePage({super.key, required this.module, this.downloadService});
 
   final Module module;
   final PdfDownloadService? downloadService;
-  final CatalogService? catalogService;
 
   @override
   State<ModulePage> createState() => _ModulePageState();
 }
 
-class _ModulePageState extends State<ModulePage> with WidgetsBindingObserver {
+class _ModulePageState extends State<ModulePage> {
+  static const int _maxConcurrentDownloads = 5;
+
   late final PdfDownloadService _downloads =
       widget.downloadService ?? PdfDownloadService.shared;
-  late final CatalogService _catalogService =
-      widget.catalogService ?? CatalogService(downloads: _downloads);
-  late Module _module = widget.module;
   String _category = 'Cours';
-  String? _downloadingId;
-  double? _progress;
+  final Map<String, double?> _downloadProgress = {};
+  final Map<String, ({File exam, File? solution})> _cachedFiles = {};
   Set<String> _cachedIds = const {};
-  bool _wasBackgrounded = false;
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
+  String? _autoOpenId;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _refreshCachedState();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.detached) {
-      _wasBackgrounded = true;
-    } else if (state == AppLifecycleState.resumed && _wasBackgrounded) {
-      _wasBackgrounded = false;
-      unawaited(_refreshModule());
-    }
-  }
-
-  Future<void> _refreshModule() async {
-    try {
-      final catalog = await _catalogService.loadCatalog();
-      final module = _findModule(catalog, _module.id);
-      if (!mounted || module == null) return;
-      setState(() => _module = module);
-      await _refreshCachedState();
-    } on Object {
-      // Keep the visible catalog when refresh is unavailable.
-    }
-  }
-
-  Module? _findModule(Catalog catalog, String id) {
-    for (final faculty in catalog.faculties) {
-      for (final department in faculty.departments) {
-        for (final year in department.years) {
-          for (final semester in year.semesters) {
-            for (final module in semester.modules) {
-              if (module.id == id) return module;
-            }
-          }
-        }
-      }
-    }
-    return null;
+    unawaited(_refreshCachedState());
   }
 
   Future<void> _refreshCachedState() async {
     final cached = <String>{};
-    for (final item in _module.exams) {
+    final files = <String, ({File exam, File? solution})>{};
+    for (final item in widget.module.exams) {
       try {
-        if (await _downloads.isDownloaded(item)) cached.add(item.id);
+        final exam = await _downloads.getLocalFileIfExists(item);
+        if (exam == null) continue;
+        File? solution;
+        if (item.solutionUrl != null) {
+          solution = await _downloads.getLocalSolutionFileIfExists(item);
+          if (solution == null) continue;
+        }
+        cached.add(item.id);
+        files[item.id] = (exam: exam, solution: solution);
       } on Object {
         // Ignore invalid local cache checks for malformed IDs.
       }
     }
-    if (mounted) setState(() => _cachedIds = cached);
+    if (!mounted) return;
+    setState(() {
+      _cachedIds = cached;
+      _cachedFiles
+        ..clear()
+        ..addAll(files);
+    });
+  }
+
+  Future<void> _openViewer(
+    ExamItem item,
+    File examFile,
+    File? solutionFile,
+  ) async {
+    await Navigator.of(context).push(
+      buildGlassRoute<void>(
+        builder: (_) => PdfViewerScreen(
+          item: item,
+          initialFile: examFile,
+          initialSolutionFile: solutionFile,
+          downloadService: _downloads,
+        ),
+      ),
+    );
+    if (mounted) unawaited(_refreshCachedState());
   }
 
   Future<void> _open(ExamItem item) async {
-    if (_downloadingId != null) return;
+    if (_downloadProgress.containsKey(item.id)) return;
+
+    // Instant open from in-memory resolved local files.
+    final cached = _cachedFiles[item.id];
+    if (cached != null && await cached.exam.exists()) {
+      final hasSolution = item.solutionUrl != null;
+      final solutionReady =
+          !hasSolution ||
+          (cached.solution != null && await cached.solution!.exists());
+      if (solutionReady) {
+        if (mounted) {
+          await _openViewer(item, cached.exam, cached.solution);
+        }
+        return;
+      }
+    }
+
+    // Fast disk-only check before starting any network download.
+    final localExam = await _downloads.getLocalFileIfExists(item);
+    final localSolution = item.solutionUrl != null
+        ? await _downloads.getLocalSolutionFileIfExists(item)
+        : null;
+    if (localExam != null &&
+        (item.solutionUrl == null || localSolution != null)) {
+      if (!mounted) return;
+      setState(() {
+        _cachedIds = {..._cachedIds, item.id};
+        _cachedFiles[item.id] = (exam: localExam, solution: localSolution);
+      });
+      await _openViewer(item, localExam, localSolution);
+      return;
+    }
+
+    if (!mounted) return;
+    if (_downloadProgress.length >= _maxConcurrentDownloads) {
+      showLiquidGlassSnackBar(
+        context,
+        'You can download up to $_maxConcurrentDownloads materials at the same time.',
+        isError: true,
+      );
+      return;
+    }
+
+    final startingAlone = _downloadProgress.isEmpty;
     setState(() {
-      _downloadingId = item.id;
-      _progress = 0;
+      _downloadProgress[item.id] = 0;
+      _autoOpenId = startingAlone ? item.id : null;
     });
     try {
-      final local = await _downloads.download(
+      final files = await _downloads.downloadWithSolution(
         item,
         onProgress: (received, total) {
           if (!mounted) return;
           setState(() {
-            _progress = total > 0 ? received / total : null;
+            _downloadProgress[item.id] = total > 0
+                ? (received / total).clamp(0.0, 1.0)
+                : _downloadProgress[item.id] ?? 0;
           });
         },
       );
       if (!mounted) return;
+      final shouldAutoOpen = _autoOpenId == item.id;
       setState(() {
+        _downloadProgress.remove(item.id);
         _cachedIds = {..._cachedIds, item.id};
+        _cachedFiles[item.id] = files;
+        if (shouldAutoOpen) _autoOpenId = null;
       });
-      await Navigator.of(context).push(
-        buildGlassRoute<void>(
-          builder: (_) => PdfViewerScreen(item: item, initialFile: local),
-        ),
-      );
-      if (mounted) await _refreshCachedState();
+      if (shouldAutoOpen) {
+        await _openViewer(item, files.exam, files.solution);
+      }
     } catch (error) {
       if (mounted) {
+        if (_autoOpenId == item.id) _autoOpenId = null;
         final message = switch (error) {
           PdfNotFoundException() =>
             'This file is no longer published. Refresh the catalog.',
@@ -564,10 +744,10 @@ class _ModulePageState extends State<ModulePage> with WidgetsBindingObserver {
         showLiquidGlassSnackBar(context, message, isError: true);
       }
     } finally {
-      if (mounted) {
+      if (mounted && _downloadProgress.containsKey(item.id)) {
         setState(() {
-          _downloadingId = null;
-          _progress = null;
+          _downloadProgress.remove(item.id);
+          if (_autoOpenId == item.id) _autoOpenId = null;
         });
       }
     }
@@ -595,24 +775,19 @@ class _ModulePageState extends State<ModulePage> with WidgetsBindingObserver {
       ),
     );
     if (confirmed != true) return;
-    final exam = await _downloads.fileFor(item);
-    final solution = await _downloads.solutionFileFor(item);
-    for (final file in [
-      exam,
-      solution,
-      File('${exam.path}.metadata.json'),
-      File('${solution.path}.metadata.json'),
-      File('${exam.path}.url'),
-      File('${solution.path}.url'),
-    ]) {
-      if (await file.exists()) await file.delete();
-    }
-    await _refreshCachedState();
+    await _downloads.removeCachedFiles(item);
+    if (!mounted) return;
+    setState(() {
+      _cachedIds = {..._cachedIds}..remove(item.id);
+      _cachedFiles.remove(item.id);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final availableCategories = _module.exams.map((e) => e.category).toSet();
+    final availableCategories = widget.module.exams
+        .map((e) => e.category)
+        .toSet();
     final categories = const ['Cours', 'TD', 'TP'];
     final tabs = availableCategories.isEmpty
         ? categories
@@ -621,7 +796,7 @@ class _ModulePageState extends State<ModulePage> with WidgetsBindingObserver {
             ...availableCategories.where((c) => !categories.contains(c)),
           ];
     final selectedCategory = tabs.contains(_category) ? _category : tabs.first;
-    final items = _module.exams
+    final items = widget.module.exams
         .where((e) => e.category == selectedCategory)
         .toList(growable: false);
 
@@ -631,7 +806,7 @@ class _ModulePageState extends State<ModulePage> with WidgetsBindingObserver {
 
     return LiquidGlassScaffold(
       ambientVariant: ambient,
-      appBar: LiquidGlassAppBar(title: _module.name, actions: []),
+      appBar: LiquidGlassAppBar(title: widget.module.name, actions: []),
       body: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(
@@ -655,33 +830,30 @@ class _ModulePageState extends State<ModulePage> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 18),
           if (items.isEmpty)
-            EmptyState(message: 'No materials in this category.')
+            const EmptyState(message: 'No materials in this category.')
           else ...[
             for (var i = 0; i < items.length; i++) ...[
               Builder(
                 builder: (context) {
                   final item = items[i];
-                  final isDownloading = _downloadingId == item.id;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      GlassEntrance(
-                        index: i,
-                        child: DocumentTile(
-                          title: item.title,
-                          subtitle:
-                              '${_formatAcademicYear(item.academicYear)} · ${item.sizeKb} KB',
-                          hasSolution: item.solutionUrl != null,
-                          isCached: _cachedIds.contains(item.id),
-                          progress: isDownloading ? _progress : null,
-                          onRemoveSaved:
-                              _cachedIds.contains(item.id) && !isDownloading
-                              ? () => _removeSaved(item)
-                              : null,
-                          onTap: () => _open(item),
-                        ),
-                      ),
-                    ],
+                  final isDownloading = _downloadProgress.containsKey(item.id);
+                  final isCached = _cachedIds.contains(item.id);
+                  return GlassEntrance(
+                    index: i,
+                    child: DocumentTile(
+                      title: item.title,
+                      subtitle:
+                          '${_formatAcademicYear(item.academicYear)} · ${_formatSize(_totalSizeKb(item))}',
+                      hasSolution: item.solutionUrl != null,
+                      isCached: isCached,
+                      progress: isDownloading
+                          ? (_downloadProgress[item.id] ?? 0)
+                          : null,
+                      onRemoveSaved: isCached && !isDownloading
+                          ? () => _removeSaved(item)
+                          : null,
+                      onTap: () => _open(item),
+                    ),
                   );
                 },
               ),
@@ -840,6 +1012,17 @@ String _moduleSubtitle(Module module) {
 }
 
 String _formatAcademicYear(String year) => year.replaceAll('-', '–');
+
+int _totalSizeKb(ExamItem item) =>
+    item.sizeKb + (item.solutionUrl != null ? (item.solutionSizeKb ?? 0) : 0);
+
+String _formatSize(int sizeKb) {
+  if (sizeKb >= 1024) {
+    final mb = sizeKb / 1024;
+    return '${mb.toStringAsFixed(mb >= 10 ? 0 : 1)} MB';
+  }
+  return '$sizeKb KB';
+}
 
 String _countLabel(int count, String singular, String plural) =>
     '$count ${count == 1 ? singular : plural}';

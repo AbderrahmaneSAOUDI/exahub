@@ -54,6 +54,21 @@ class CatalogService {
   final PdfDownloadService _downloads;
   final Directory? _cacheDirectory;
 
+  /// Loads catalog from local cache (or bundled asset) with no network I/O.
+  Future<Catalog> loadCachedCatalog() async {
+    final directory =
+        _cacheDirectory ?? await getApplicationDocumentsDirectory();
+    final cache = File('${directory.path}/catalog_cache.json');
+    if (await cache.exists()) {
+      try {
+        return _decode(await cache.readAsString());
+      } on Object {
+        // Ignore corrupted cache and fall back to bundled catalog.
+      }
+    }
+    return _decode(await rootBundle.loadString('assets/mock_catalog.json'));
+  }
+
   Future<Catalog> loadCatalog() async {
     final directory =
         _cacheDirectory ?? await getApplicationDocumentsDirectory();
@@ -141,6 +156,125 @@ class PdfDownloadService {
 
   Future<bool> isDownloaded(ExamItem item) async =>
       await _readCachedPdf(await fileFor(item), item.pdfUrl) != null;
+
+  /// Returns a validated local PDF without checking its hash or contacting the
+  /// network. This keeps opening an already saved document responsive.
+  Future<File?> cachedFileFor(ExamItem item, {bool solution = false}) async {
+    final sourceUrl = solution ? item.solutionUrl : item.pdfUrl;
+    if (sourceUrl == null) return null;
+    final target = solution
+        ? await solutionFileFor(item)
+        : await fileFor(item);
+    if (!await target.exists()) return null;
+    try {
+      await _validatePdf(target);
+      final metadataFile = File('${target.path}.metadata.json');
+      if (await metadataFile.exists()) {
+        final raw = jsonDecode(await metadataFile.readAsString());
+        if (raw is! Map<String, dynamic> || raw['url'] != sourceUrl) {
+          return null;
+        }
+      } else {
+        final legacySource = File('${target.path}.url');
+        if (await legacySource.exists() &&
+            await legacySource.readAsString() != sourceUrl) {
+          return null;
+        }
+      }
+      return target;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Returns true when the exam PDF and its solution (if any) are both local.
+  Future<bool> isFullyDownloaded(ExamItem item) async {
+    if (!await isDownloaded(item)) return false;
+    if (item.solutionUrl != null && !await isSolutionDownloaded(item)) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Fast local-only exam lookup without SHA-256 hashing or network probes.
+  Future<File?> getLocalFileIfExists(ExamItem item) =>
+      _fastLocalFile(item, solution: false);
+
+  /// Fast local-only solution lookup without SHA-256 hashing or network probes.
+  Future<File?> getLocalSolutionFileIfExists(ExamItem item) =>
+      item.solutionUrl == null
+      ? Future.value(null)
+      : _fastLocalFile(item, solution: true);
+
+  Future<File?> _fastLocalFile(ExamItem item, {required bool solution}) async {
+    final expectedUrl = solution ? item.solutionUrl : item.pdfUrl;
+    if (expectedUrl == null) return null;
+    try {
+      final target = solution
+          ? await solutionFileFor(item)
+          : await fileFor(item);
+      if (!await target.exists()) return null;
+      final metadataFile = File('${target.path}.metadata.json');
+      if (await metadataFile.exists()) {
+        final raw = jsonDecode(await metadataFile.readAsString());
+        if (raw is Map<String, dynamic> && raw['url'] != expectedUrl) {
+          return null;
+        }
+      }
+      return target;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Deletes all locally cached exam and solution files for [item].
+  Future<void> removeCachedFiles(ExamItem item) async {
+    await _removeCachedPdf(await fileFor(item));
+    await _removeCachedPdf(await solutionFileFor(item));
+  }
+
+  /// Downloads the exam PDF and, when present, its solution PDF in parallel.
+  Future<({File exam, File? solution})> downloadWithSolution(
+    ExamItem item, {
+    required void Function(int received, int total) onProgress,
+  }) async {
+    if (item.solutionUrl == null) {
+      final exam = await download(item, onProgress: onProgress);
+      return (exam: exam, solution: null);
+    }
+
+    var examReceived = 0;
+    var examTotal = (item.sizeKb > 0 ? item.sizeKb : 1) * 1024;
+    var solutionReceived = 0;
+    var solutionTotal = ((item.solutionSizeKb ?? 0) > 0
+            ? item.solutionSizeKb!
+            : 1) *
+        1024;
+
+    void report() {
+      onProgress(examReceived + solutionReceived, examTotal + solutionTotal);
+    }
+
+    final results = await Future.wait<File>([
+      download(
+        item,
+        onProgress: (received, total) {
+          examReceived = received;
+          if (total > 0) examTotal = total;
+          report();
+        },
+      ),
+      downloadSolution(
+        item,
+        onProgress: (received, total) {
+          solutionReceived = received;
+          if (total > 0) solutionTotal = total;
+          report();
+        },
+      ),
+    ]);
+    return (exam: results[0], solution: results[1]);
+  }
 
   Future<File> download(
     ExamItem item, {

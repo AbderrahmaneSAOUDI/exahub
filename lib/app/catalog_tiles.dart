@@ -72,6 +72,76 @@ class _GlassEntranceState extends State<GlassEntrance>
   }
 }
 
+/// Vertical card for 2-column grids on the home and faculties pages.
+class AcademicGridTile extends StatelessWidget {
+  const AcademicGridTile({
+    super.key,
+    required this.code,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    required this.tileTopColor,
+    required this.tileBottomColor,
+  });
+
+  final String code;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final Color tileTopColor;
+  final Color tileBottomColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final primaryInk = dark
+        ? ExaColors.darkTextPrimary
+        : ExaColors.lightTextPrimary;
+    final secondaryInk = dark
+        ? ExaColors.darkTextSecondary
+        : ExaColors.lightTextSecondary;
+
+    return LiquidGlassCard(
+      onTap: onTap,
+      semanticsLabel: '$title, $subtitle',
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 16, 14, 14),
+      minHeight: 132,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          LiquidGlassIconTile(
+            label: code,
+            topColor: tileTopColor,
+            bottomColor: tileBottomColor,
+            size: 46,
+            radius: ExaRadii.tile,
+          ),
+          const SizedBox(height: 14),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: ExaTypography.cardTitle(primaryInk),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ExaTypography.cardSubtitle(secondaryInk),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Academic selection row card matching the reference L1/L2/L3 cards.
 class AcademicYearTile extends StatelessWidget {
   const AcademicYearTile({

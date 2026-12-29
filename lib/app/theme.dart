@@ -233,14 +233,18 @@ Future<void> loadThemeMode() async {
 
 Future<void> saveThemeMode(ThemeMode value) async {
   appThemeMode.value = value;
-  await _themeStorage.write(
-    key: _themeStorageKey,
-    value: switch (value) {
-      ThemeMode.light => 'light',
-      ThemeMode.dark => 'dark',
-      ThemeMode.system => 'system',
-    },
-  );
+  try {
+    await _themeStorage.write(
+      key: _themeStorageKey,
+      value: switch (value) {
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+        ThemeMode.system => 'system',
+      },
+    );
+  } on Object {
+    // Keep the in-memory theme choice if secure storage is unavailable.
+  }
 }
 
 /// Builds a smooth, restrained slide-and-fade route transition.
