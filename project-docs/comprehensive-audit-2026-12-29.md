@@ -104,11 +104,11 @@ no blur or shader change was made without a trace that attributes the cost.
 The latest APK was installed with `adb install -r` after comparing its signer
 to the installed package. `firstInstallTime` stayed
 `2026-12-29 11:04:56`; `lastUpdateTime` advanced to `2026-12-29 13:41:00`.
-The previously saved TP fixture reopened after the earlier in-place install.
-During the cache recheck after this final install, a personal app overlay
-came to the foreground; I stopped ADB input. Latest package version and
-`firstInstallTime` are verified, but cache reopening after this final install
-is pending. The Admin handoff opened Chrome at
+The previously saved TP fixture reopened after both in-place installs and
+showed the cached marker after the final install. A personal app overlay
+interrupted one cache-check attempt; after the owner dismissed it, verification
+finished in ExaHub without interacting with the personal app. The Admin
+handoff opened Chrome at
 `https://www.saoudi.online/exahub-admin/login` and rendered the `Continue with
 GitHub` sign-in entry. No authentication or write action was performed.
 Runtime logs for the app process after installation contained zero
@@ -127,28 +127,27 @@ published.
 ADB reports package `com.exahub.exahub`, version `0.219.18` / code `18`, and
 the app process running. App-only screenshots confirmed the following physical
 flows: launch and hierarchy navigation, filter changes, a nonmatching search
-state, exam and solution PDF opening, cache marker and reopen after the first
-install, light/dark switching and persistence after restart, and the trusted
-Admin browser login entry. The selected exam and solution are the 13 KB W3C
-demo PDF from the live catalog. Wi-Fi/hotspot remained unchanged. The final
-cache recheck stopped when a personal app overlay came forward; remove that
-overlay yourself before the owner-only retry below.
+state, exam and solution PDF opening, cache marker and reopen after both
+in-place installs, light/dark switching and persistence after restart, and the
+trusted Admin browser login entry. The selected exam and solution are the
+13 KB W3C demo PDF from the live catalog. Wi-Fi/hotspot remained unchanged.
+One attempt was interrupted by a personal app overlay; after the owner
+dismissed it, the final cache check passed. No personal app was interacted
+with.
 
 Remaining owner acceptance steps:
 
-1. After dismissing the personal overlay, reopen the cached TP fixture after
-   the final `adb install -r` and confirm it is intact.
-2. Use an app-scoped offline simulation, if available, to verify offline
+1. Use an app-scoped offline simulation, if available, to verify offline
    reopening and reconnection. Do not toggle Wi-Fi/hotspot for this test.
-3. Exercise rapid repeated back gestures, panel open/close, filter/search
+2. Exercise rapid repeated back gestures, panel open/close, filter/search
    toggles, and longer scrolling; confirm final state and reversals settle.
-4. Repeat PDF open/download/reopen/solution against a real academic document
+3. Repeat PDF open/download/reopen/solution against a real academic document
    and the shared Admin staging fixture. Verify same-URL replacement and
    deletion without touching production documents.
-5. Capture a Flutter/Perfetto profile with enough frames to diagnose the
+4. Capture a Flutter/Perfetto profile with enough frames to diagnose the
    observed jank and graphics-memory growth. Compare before/after fixes on the
    60 Hz device and review app-only screenshots.
-6. If Admin CRUD acceptance is required, complete the browser sign-in and
+5. If Admin CRUD acceptance is required, complete the browser sign-in and
    operations yourself; this run stopped at the `Continue with GitHub` login
    entry and made no authenticated changes.
 
