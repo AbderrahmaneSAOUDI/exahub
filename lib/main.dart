@@ -21,8 +21,43 @@ Future<void> main() async {
   runApp(const ExaHubApp());
 }
 
-class ExaHubApp extends StatelessWidget {
+class ExaHubApp extends StatefulWidget {
   const ExaHubApp({super.key});
+
+  @override
+  State<ExaHubApp> createState() => _ExaHubAppState();
+}
+
+class _ExaHubAppState extends State<ExaHubApp> with WidgetsBindingObserver {
+  bool _disableAnimations = WidgetsBinding
+      .instance
+      .platformDispatcher
+      .accessibilityFeatures
+      .disableAnimations;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAccessibilityFeatures() {
+    final disableAnimations = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .accessibilityFeatures
+        .disableAnimations;
+    if (disableAnimations != _disableAnimations) {
+      setState(() => _disableAnimations = disableAnimations);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
@@ -31,6 +66,10 @@ class ExaHubApp extends StatelessWidget {
       title: 'ExaHub',
       debugShowCheckedModeBanner: false,
       themeMode: mode,
+      themeAnimationDuration: _disableAnimations
+          ? Duration.zero
+          : ExaDurations.state,
+      themeAnimationCurve: ExaMotionCurves.state,
       theme: buildAppTheme(Brightness.light),
       darkTheme: buildAppTheme(Brightness.dark),
       home: const BrowseScreen(),

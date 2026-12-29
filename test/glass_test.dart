@@ -217,4 +217,47 @@ void main() {
 
     expect(result, isTrue);
   });
+
+  testWidgets('LiquidGlassBottomSheet skips motion when reduced motion is on', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final observer = _LastRouteObserver();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorObservers: [observer],
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showLiquidGlassBottomSheet<void>(
+                context: context,
+                builder: (_) => const SizedBox(height: 100),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    expect(
+      (observer.lastRoute as ModalRoute<dynamic>).transitionDuration,
+      Duration.zero,
+    );
+  });
+}
+
+class _LastRouteObserver extends NavigatorObserver {
+  Route<dynamic>? lastRoute;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    lastRoute = route;
+    super.didPush(route, previousRoute);
+  }
 }

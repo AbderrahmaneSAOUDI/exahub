@@ -9,25 +9,169 @@ the existing Redmi Note 8 Pro installation with `adb install -r`; the app
 reopened as `0.219.18` / code `18`, with the prior local signing certificate
 matching. No app data was cleared.
 
-Student browsing, hierarchy navigation, download behavior, and full animation
-performance are not completely accepted on-device: a personal floating
-messaging window took focus during the first navigation tap. I stopped device
-interaction at that point. Host regression checks and the build passed, but
-this leaves physical navigation/PDF workflow and controlled frame profiling
-unverified. Native mobile administration and Shorebird publication remain
-NO-GO.
+The latest run verified the installed release's academic hierarchy, module
+filters/search, PDF exam and solution viewing, cache persistence after the
+first `adb install -r`, theme persistence after restart, and the HTTPS Admin
+login entry point. The PDF used by the live catalog for this course is the W3C
+13 KB fixture, so this does not verify a real academic PDF. Offline simulation,
+staging replacement/deletion, and authenticated Admin operations remain
+unverified. A short on-device `gfxinfo` sample reported high jank and needs a
+full trace; animation/performance readiness is NO-GO. Shorebird publication
+remains NO-GO.
 
 ## Status register
 
 | Area | Status | Evidence / remaining boundary |
 | --- | --- | --- |
-| Student-facing application | PARTIALLY VERIFIED | Full Flutter tests, analyzer, arm64 release build, same-certificate in-place install, and launch passed. Physical academic navigation and PDF open/download were stopped when the floating messaging window took focus. |
+| Student-facing application | PARTIALLY VERIFIED | Full Flutter tests, analyzer, arm64 release build, same-certificate in-place install, and launch passed. Physical hierarchy, filters/search, W3C fixture PDF, cache-after-install, theme persistence, and Admin login entry were exercised. Offline simulation and real academic PDFs remain unverified. |
 | PDF cache consistency | VERIFIED (host regressions) | Strong HTTP `ETag` plus SHA-256 sidecar; same-URL replacement, URL changes, unchanged content, solution updates, deletion, interrupted/invalid responses, corruption, offline/reconnect, restart, concurrency, and refresh during download tested. Cross-project live replacement remains untested. |
 | Academic hierarchy compatibility | VERIFIED (model/widget scope) | Generic `faculties → departments → years → semesters → modules → exams`; removed FST/MI display overrides. Multi-faculty and multi-department fixture round-trip and navigation tests pass. |
 | Native administration | NO-GO | Direct GitHub Contents API writes and file-picker form removed; mobile now opens the authenticated web dashboard. Admin has no documented native session handoff. No native CRUD or disposable cross-project fixture was run. |
-| Animation quality and performance | PARTIALLY VERIFIED | Shared motion tokens/switcher, search expansion, existing route/glass transitions and reduced-motion handling are in source and widget tests. No controlled before/after frame, jank, memory, or sustained-use profile was obtained; do not infer FPS. |
+| Animation quality and performance | NO-GO | Source motion tokens, search/category/page transitions, and reduced-motion handling exist. On the installed release build, a short 60 Hz `gfxinfo` interaction sample recorded 12 janky frames of 16, 32 ms median and 69 ms p90. The sample is too small for a stable performance estimate but is a measured defect signal; a deeper trace and optimization are required. |
 | Android release readiness | PARTIALLY VERIFIED | Release APK built, manifest inspected, signature valid, local certificate matched installed package, in-place install and launch succeeded. Physical student workflow and a production distribution channel were not verified. |
 | Shorebird publication readiness | NO-GO | Local app is `0.219.18+18`; Shorebird's active Android release is `1.0.0+3`, managed signing, and Flutter revision `6ca4322a…` / 3.50.4. Local APK is Flutter 3.50.2 / revision `7ba05ddf…`. No patch was published; a new compatible release and signing/owner review would be required. |
+
+## Final verification follow-up
+
+Screen-by-screen motion coverage in the current code:
+
+| Screen/interaction | Motion in source | Device evidence / boundary |
+| --- | --- | --- |
+| Startup and catalog home | Loading/content `ExaMotionSwitcher`, staggered `GlassEntrance` cards, glass route transitions | Launch and faculty render seen; the loading crossfade settled normally after startup. |
+| Departments, years, semesters, modules | Shared forward/reverse glass page route and card entrances | Physical hierarchy traversal and system Back tested through module entry. Rapid Back stress remains pending. |
+| Module categories and search | Animated segmented indicator, `AnimatedSize` search expansion/collapse, reduced-motion handling | `Cours`/`TD`/`TP`, search open/close, and empty-result UI seen. Rapid repeated toggles remain pending. |
+| Search result changes and document download feedback | Filtered cards rebuild, card entrance and progress UI exist; no dedicated keyed result-list transition | Fixture PDF opened and cache state appeared. Progress duration with a real larger PDF remains unverified. |
+| PDF viewer | Shared route transition; animated exam/solution segmented control; loading overlay | Exam and solution fixture pages rendered; saved TP fixture reopened after the first `adb install -r`. |
+| Appearance | Theme changes animate with shared state curve/duration; platform reduced motion sets duration to zero and observes runtime setting changes | Light/dark changed on device; dark preference persisted after restart. |
+| Menus, dialogs, bottom sheets | Shared Liquid Glass surfaces/transitions; bottom sheets now use `AnimationStyle.noAnimation` under reduced motion | Popup menu observed; destructive confirmation was not opened on device. Widget regression checks zero-duration sheet route. |
+| Ambient Liquid Glass background | Existing shader and curved layers are static; press feedback is animated | Preserved as-is. No per-frame ambient motion was added or profiled. |
+| Admin handoff | Shared glass route and launch feedback state; external browser owns authentication | Trusted HTTPS login route rendered in Chrome. Authentication and CRUD remain untested. |
+
+The app has no bottom navigation or in-place expandable academic tree; these
+requirements do not map to current screens. Full reverse-gesture stress and
+visual/performance acceptance remain incomplete.
+
+Live read-only hosting checks on 2026-12-29 found:
+
+- `catalog.json` returned HTTP 200, a quoted strong ETag, and
+  `Cache-Control: max-age=300` through Fastly (`Via: 1.1 varnish`, `X-Cache:
+  HIT`). A GET carrying the returned `If-None-Match` returned HTTP 304 through
+  that cache.
+- The 4 unique PDF URLs in the live catalog include 3 hosted exam/solution
+  files plus the W3C fixture. HEAD returned HTTP 200 and a quoted ETag for all
+  4. The GitHub-hosted PDFs reported `Cache-Control: max-age=300`; the W3C
+  fixture reported `public, max-age=2592000, s-maxage=2592000`.
+- These reads establish current ETag/cache behavior only. No production file
+  was changed, and same-URL replacement, deletion, CDN invalidation after a
+  write, and Admin/mobile staging-fixture coordination remain unverified.
+
+The Admin fixture JSON and Mobile mock JSON are byte-equivalent after JSON
+decoding. The live catalog's `FST / MI / L1 / S1 / Algebra and Analysis`
+module is also exactly equal to that Admin fixture module. Device PDF tests
+therefore exercised the same selected W3C fixture record, but no Admin staging
+mutation or same-URL replacement/deletion was performed.
+
+The Android source was updated with the theme transition above. Follow-up
+`flutter analyze` and `flutter test` passed (23 tests). A fresh ARM64 release
+build passed and produced `build/app/outputs/flutter-apk/app-release.apk`
+(11,855,965 bytes; manifest `0.219.18`, code `18`; APK signature verifies).
+No version number was changed. `flutter analyze` reported no issues. The build
+printed upcoming Flutter compatibility warnings for Gradle 9.3.1, AGP 9.1.1,
+and Kotlin 2.4.10; these did not fail the build.
+
+The widget suite has reduced-motion regressions for runtime theme changes and
+zero-duration bottom-sheet routes. A static scan of the
+packaged DEX found no `api.github.com`, `github_pat_`, `ghp_`, or “personal
+access token” markers. Source review confirms legacy secure-storage cleanup
+only deletes the known old key names; it does not read or expose their values.
+No direct GitHub mutation endpoint or PAT input is present in the Android app.
+This does not determine whether an old token was entered in a previous version
+or revoke any such credential.
+
+On the Redmi Note 8 Pro release build, `dumpsys gfxinfo` was reset and sampled
+after navigating between hierarchy levels, changing `Cours`/`TD`/`TP`, opening
+the cached PDF, and returning to the module. The device is 1080×2340 at 60 Hz
+(16.67 ms budget). Android reported 16 frames, 12 janky (75%), p50 32 ms, p90
+69 ms, p95/p99 109 ms, 11 missed vsyncs, 5 slow UI-thread frames, and 1 slow
+draw-command frame. `gfxinfo` reports very few frames for this Flutter session,
+so these figures are a small diagnostic sample, not a sustained benchmark and
+do not support an FPS claim. The warmed interaction snapshot showed 267,890 KB
+PSS, 404,914 KB RSS, and 168,446 KB Graphics; a separate 3-second cold-start
+snapshot showed 145,526 KB PSS, 275,169 KB RSS, and 70,349 KB Graphics. The
+sample points to jank and graphics-memory growth but does not isolate a cause;
+no blur or shader change was made without a trace that attributes the cost.
+
+The latest APK was installed with `adb install -r` after comparing its signer
+to the installed package. `firstInstallTime` stayed
+`2026-12-29 11:04:56`; `lastUpdateTime` advanced to `2026-12-29 13:41:00`.
+The previously saved TP fixture reopened after the earlier in-place install.
+During the cache recheck after this final install, a personal app overlay
+came to the foreground; I stopped ADB input. Latest package version and
+`firstInstallTime` are verified, but cache reopening after this final install
+is pending. The Admin handoff opened Chrome at
+`https://www.saoudi.online/exahub-admin/login` and rendered the `Continue with
+GitHub` sign-in entry. No authentication or write action was performed.
+Runtime logs for the app process after installation contained zero
+`FATAL EXCEPTION`, `FlutterError`, `Unhandled Exception`, or `E/flutter` lines.
+
+Shorebird's current read-only listing confirms Android release `1.0.0+3` is
+active with managed signing and Flutter 3.50.4 revision
+`6ca4322a606c51d0dc77c709144e9cf9fa49b0fd`. This checkout uses Flutter 3.50.2
+revision `7ba05ddf9b`; patch compatibility is not established, so a patch is
+NO-GO. The inspected app ID and release metadata do not resolve certificate
+compatibility with the managed signing key. No Shorebird release or patch was
+published.
+
+## Redmi Note 8 Pro physical verification and remaining checklist
+
+ADB reports package `com.exahub.exahub`, version `0.219.18` / code `18`, and
+the app process running. App-only screenshots confirmed the following physical
+flows: launch and hierarchy navigation, filter changes, a nonmatching search
+state, exam and solution PDF opening, cache marker and reopen after the first
+install, light/dark switching and persistence after restart, and the trusted
+Admin browser login entry. The selected exam and solution are the 13 KB W3C
+demo PDF from the live catalog. Wi-Fi/hotspot remained unchanged. The final
+cache recheck stopped when a personal app overlay came forward; remove that
+overlay yourself before the owner-only retry below.
+
+Remaining owner acceptance steps:
+
+1. After dismissing the personal overlay, reopen the cached TP fixture after
+   the final `adb install -r` and confirm it is intact.
+2. Use an app-scoped offline simulation, if available, to verify offline
+   reopening and reconnection. Do not toggle Wi-Fi/hotspot for this test.
+3. Exercise rapid repeated back gestures, panel open/close, filter/search
+   toggles, and longer scrolling; confirm final state and reversals settle.
+4. Repeat PDF open/download/reopen/solution against a real academic document
+   and the shared Admin staging fixture. Verify same-URL replacement and
+   deletion without touching production documents.
+5. Capture a Flutter/Perfetto profile with enough frames to diagnose the
+   observed jank and graphics-memory growth. Compare before/after fixes on the
+   60 Hz device and review app-only screenshots.
+6. If Admin CRUD acceptance is required, complete the browser sign-in and
+   operations yourself; this run stopped at the `Continue with GitHub` login
+   entry and made no authenticated changes.
+
+## Updated readiness decisions
+
+- Student-facing Android app: **NO-GO for full release acceptance** — hierarchy,
+  search, filters, demo PDF, cache persistence, and theme persistence passed;
+  offline behavior and real academic documents remain pending.
+- PDF synchronization: **NO-GO** — mocked regressions and live ETag/304 reads
+  passed, but same-URL staging replacement/deletion and app-scoped offline
+  acceptance remain pending.
+- Animation quality and performance: **NO-GO** — reduced-motion theme
+  regression passed; short release-device sample reported 12/16 janky frames
+  and requires deeper profiling and optimization.
+- Android distribution: **GO for the signed local ARM64 APK** — manifest and
+  signature verified, matching-signer `adb install -r` passed and preserved
+  app data. Play/store or Shorebird distribution is not approved by this
+  evidence.
+- Shorebird release: **NO-GO** — active release toolchain differs and managed
+  signer compatibility is unresolved; no patch is considered compatible.
+- Administration through web dashboard: **GO for login handoff only** — the
+  app opened the trusted HTTPS login page on-device. Authenticated operations
+  were not tested; native mobile administration remains intentionally deferred.
 
 ## PDF cache revision contract
 
@@ -100,23 +244,22 @@ exist in mobile.
 
 No redesign of the shader or blanket blur removal was made. The current glass
 surfaces still use bounded `BackdropFilter`, clipping, custom optical painting,
-and the ambient fragment shader; this update did not run a GPU trace. Startup,
-all rapid-interaction patterns, repeated expansion, long-running memory, and
-before/after build/raster frame timing are **NOT TESTED**. The device reports
-60 Hz (16.67 ms frame budget), but no controlled sample was collected. A
-`dumpsys gfxinfo` snapshot spanning prior app use was excluded because it was
-not a controlled run. No smoothness/FPS claim is made.
+and a static ambient fragment shader. A short release-device `gfxinfo` sample
+is recorded above; it reported high jank but only 16 frames, so it cannot
+attribute cost or establish sustained performance. No Flutter/Perfetto GPU
+trace, long-session memory run, or before/after optimization comparison was
+collected. No smoothness/FPS claim is made.
 
 ## Physical device and release artifact
 
 - Device: authorized Redmi Note 8 Pro (`begoniain`, USB ADB).
 - Installed before update: `0.218.16`, code `16`.
 - Built artifact: `build/app/outputs/flutter-apk/app-release.apk`.
-- Artifact bytes: 11,855,333 (about 11.86 MB decimal).
+- Artifact bytes: 11,855,965 (about 11.86 MB decimal).
 - Manifest: package `com.exahub.exahub`, `versionName=0.219.18`, `versionCode=18`, min SDK 24, target SDK 36.
 - Signature: `apksigner verify` passed; SHA-256 signer digest matched the installed base APK. The digest and key material are not included here.
 - Install: `adb install -r` succeeded; `am start -n com.exahub.exahub/.MainActivity` brought the updated app to foreground. Installed metadata then showed `0.219.18` / `18`. No uninstall, app-data clear, Wi-Fi change, or hotspot change was performed.
-- Physical verification stopped after a floating personal messaging overlay unexpectedly took focus on the first navigation tap. No messages were inspected further. PDF download/open and the same-URL live replacement scenario were not exercised on-device.
+- Physical verification traversed the live hierarchy and opened exam/solution PDFs from the live catalog's W3C 13 KB fixture. Cache persistence after the first data-preserving install, theme persistence, and Admin HTTPS login handoff were verified. No messaging app/notification was opened; offline simulation, cache reopen after the final install, and same-URL staging replacement remain pending.
 - Runtime log scan after launch found no ExaHub fatal exception or unhandled error. `uiautomator dump` emitted a Xiaomi/MIUI missing theme-config warning; its output was not used as app evidence.
 
 ## Versioning and Shorebird
@@ -131,11 +274,11 @@ The 34 modified PNGs were generated by the prior visual-capture test run. The pr
 
 ## Checks and results
 
-- `flutter test` — passed, 21 tests, including visual capture, model compatibility, search/filter, Admin browser-route feedback, credential-key cleanup, and PDF cache regressions.
+- `flutter test` — passed, 23 tests, including visual capture, reduced-motion theme and bottom-sheet handling, model compatibility, search/filter, Admin browser-route feedback, credential-key cleanup, and PDF cache regressions.
 - `flutter analyze` — passed, no issues.
 - `dart format` on touched Dart files — completed.
 - `git diff --check` — passed before final report/commit staging; rerun before commit.
-- `flutter build apk --release --target-platform android-arm64` — passed in 165.8 seconds; artifact and metadata listed above.
+- `flutter build apk --release --target-platform android-arm64` — passed; final artifact and metadata listed above.
 - `apksigner verify` — passed; certificate comparison against the installed APK matched.
 - `adb install -r` and activity launch — passed; app data preserved.
 - Shorebird release listing — read-only lookup succeeded; no publication attempted.
@@ -145,6 +288,7 @@ The 34 modified PNGs were generated by the prior visual-capture test run. The pr
 
 1. If a privileged GitHub token was ever entered in an older ExaHub build, revoke/rotate it; mobile now retires the legacy keys without revealing values.
 2. To enable native Admin, define and implement a secure server-native session contract with authorization, replay protection, revocation/expiry/logout, then test all CRUD and PDF replacement operations against a disposable Admin fixture.
-3. Complete physical browse/search/download/PDF/cache replacement and animation checks with the messaging overlay out of the way, without disabling network connectivity; then collect a controlled profile trace on the 60 Hz device.
-4. Reconcile the `0.219.18+18` app release with Shorebird's `1.0.0+3` managed-signing line and Flutter revision. A new Shorebird release decision is needed before publishing; no patch is compatible by assumption.
+3. Complete app-scoped offline acceptance, real academic PDF validation, and same-URL replacement/deletion using the shared staging fixture. Keep Wi-Fi/hotspot unchanged.
+4. Profile the installed release with a Flutter/Perfetto trace to diagnose the short `gfxinfo` jank and graphics-memory growth sample; make and compare measured optimizations before animation/performance GO.
+5. Reconcile the `0.219.18+18` app release with Shorebird's `1.0.0+3` managed-signing line and Flutter revision. A new Shorebird release decision is needed before publishing; no patch is compatible by assumption.
 5. Cross-project Admin/mobile create-upload-edit-replace-solution-delete-restart verification remains BLOCKED on the native/shared fixture and was not run against real academic content.

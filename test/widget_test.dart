@@ -29,6 +29,24 @@ void main() {
     expect(find.byTooltip('Appearance'), findsOneWidget);
   });
 
+  testWidgets('theme transitions follow reduced-motion setting changes', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+
+    await tester.pumpWidget(const ExaHubApp());
+    var app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeAnimationDuration, Duration.zero);
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures();
+    await tester.pump();
+    app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(app.themeAnimationDuration, ExaDurations.state);
+  });
+
   testWidgets('BrowseScreen displays error state and recovers on retry', (
     tester,
   ) async {

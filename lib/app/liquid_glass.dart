@@ -2380,16 +2380,19 @@ Future<T?> showLiquidGlassBottomSheet<T>({
   required WidgetBuilder builder,
 }) {
   final dark = Theme.of(context).brightness == Brightness.dark;
+  final reduceMotion = MediaQuery.disableAnimationsOf(context);
   return showModalBottomSheet<T>(
     context: context,
     backgroundColor: Colors.transparent,
     elevation: 0,
     isScrollControlled: true,
     barrierColor: Colors.black.withValues(alpha: dark ? 0.34 : 0.14),
-    sheetAnimationStyle: const AnimationStyle(
-      duration: ExaDurations.sheet,
-      reverseDuration: Duration(milliseconds: 220),
-    ),
+    sheetAnimationStyle: reduceMotion
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: ExaDurations.sheet,
+            reverseDuration: Duration(milliseconds: 220),
+          ),
     builder: builder,
   );
 }
