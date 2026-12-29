@@ -77,22 +77,94 @@ void main() {
     expect(find.text('No materials in this category.'), findsOneWidget);
   });
 
-  testWidgets('Admin error state shows Retry and GitHub settings buttons', (
+  testWidgets('Module search expands and filters by title and academic year', (
     tester,
   ) async {
+    const module = Module(
+      id: 'search-module',
+      name: 'Search fixture',
+      exams: [
+        ExamItem(
+          id: 'search-exam',
+          title: 'Linear algebra final',
+          academicYear: '2025-2026',
+          category: 'Cours',
+          pdfUrl: 'https://example.com/linear.pdf',
+          sizeKb: 10,
+        ),
+        ExamItem(
+          id: 'search-other-year',
+          title: 'Linear algebra final',
+          academicYear: '2023-2024',
+          category: 'Cours',
+          pdfUrl: 'https://example.com/old-linear.pdf',
+          sizeKb: 10,
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: ModulePage(module: module, downloadService: PdfDownloadService()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Search documents'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '2025-2026');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Linear algebra final'), findsOneWidget);
+    expect(find.text('No materials match your search.'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'not present');
+    await tester.pumpAndSettle();
+    expect(find.text('No materials match your search.'), findsOneWidget);
+  });
+
+  testWidgets('Admin offers the authenticated web dashboard safely', (
+    tester,
+  ) async {
+    Uri? launchedUri;
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(Brightness.dark),
-        home: const AdminScreen(
-          initialError: 'Check repository access and token.',
+        home: AdminScreen(
+          launchDashboard: (uri) async {
+            launchedUri = uri;
+            return true;
+          },
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text("Couldn't read catalog.json."), findsOneWidget);
-    expect(find.text('Retry'), findsOneWidget);
-    expect(find.text('GitHub settings'), findsOneWidget);
+    expect(find.text('Open ExaHub Admin in browser'), findsOneWidget);
+    expect(
+      find.textContaining('This app does not ask for a GitHub token.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Open ExaHub Admin in browser'));
+    await tester.pumpAndSettle();
+    expect(launchedUri, exaHubAdminDashboardUri);
+  });
+
+  testWidgets('Admin reports when the system browser cannot open', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.dark),
+        home: AdminScreen(launchDashboard: (_) async => false),
+      ),
+    );
+    await tester.tap(find.text('Open ExaHub Admin in browser'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Could not open ExaHub Admin. Try again.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('LiquidGlassBottomSheet displays title, message, and actions', (

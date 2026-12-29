@@ -65,23 +65,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
           onTitleTap: _openAdmin,
           actions: [AppearanceIconButton(onPressed: _openAppearance)],
         ),
-        body: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 320),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) {
-            if (MediaQuery.disableAnimationsOf(context)) return child;
-            return FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, 0.025),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              ),
-            );
-          },
+        body: ExaMotionSwitcher(
+          duration: ExaDurations.route,
           child: isLoading
               ? const GlassSkeleton(key: ValueKey('loading'), itemCount: 3)
               : isError
@@ -321,11 +306,20 @@ class ModulePage extends StatefulWidget {
 
 class _ModulePageState extends State<ModulePage> {
   late final PdfDownloadService _downloads =
-      widget.downloadService ?? PdfDownloadService();
+      widget.downloadService ?? PdfDownloadService.shared;
   String _category = 'Cours';
   String? _downloadingId;
   double? _progress;
   Set<String> _cachedIds = const {};
+  final _searchController = TextEditingController();
+  bool _searchExpanded = false;
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -352,17 +346,15 @@ class _ModulePageState extends State<ModulePage> {
       _progress = 0;
     });
     try {
-      final local = await _downloads.isDownloaded(item)
-          ? await _downloads.fileFor(item)
-          : await _downloads.download(
-              item,
-              onProgress: (received, total) {
-                if (!mounted) return;
-                setState(() {
-                  _progress = total > 0 ? received / total : null;
-                });
-              },
-            );
+      final local = await _downloads.download(
+        item,
+        onProgress: (received, total) {
+          if (!mounted) return;
+          setState(() {
+            _progress = total > 0 ? received / total : null;
+          });
+        },
+      );
       if (!mounted) return;
       setState(() {
         _cachedIds = {..._cachedIds, item.id};
@@ -373,13 +365,16 @@ class _ModulePageState extends State<ModulePage> {
         ),
       );
       if (mounted) await _refreshCachedState();
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        showLiquidGlassSnackBar(
-          context,
-          'Download failed. Check your connection.',
-          isError: true,
-        );
+        final message = switch (error) {
+          PdfNotFoundException() =>
+            'This file is no longer published. Refresh the catalog.',
+          CatalogChangedException() =>
+            'The catalog changed. Refresh the document list and try again.',
+          _ => 'Download failed. Check your connection.',
+        };
+        showLiquidGlassSnackBar(context, message, isError: true);
       }
     } finally {
       if (mounted) {
@@ -409,8 +404,15 @@ class _ModulePageState extends State<ModulePage> {
             ...availableCategories.where((c) => !categories.contains(c)),
           ];
     final selectedCategory = tabs.contains(_category) ? _category : tabs.first;
+    final query = _searchQuery.trim().toLowerCase();
     final items = widget.module.exams
-        .where((e) => e.category == selectedCategory)
+        .where(
+          (e) =>
+              e.category == selectedCategory &&
+              (query.isEmpty ||
+                  e.title.toLowerCase().contains(query) ||
+                  e.academicYear.toLowerCase().contains(query)),
+        )
         .toList(growable: false);
 
     final yearsSummary = _yearsSummary(items);
@@ -429,15 +431,59 @@ class _ModulePageState extends State<ModulePage> {
           24,
         ),
         children: [
-          LiquidGlassSegmentedControl<String>(
-            values: tabs,
-            selected: selectedCategory,
-            label: (value) => value,
-            onChanged: (value) => setState(() => _category = value),
+          Row(
+            children: [
+              Expanded(
+                child: LiquidGlassSegmentedControl<String>(
+                  values: tabs,
+                  selected: selectedCategory,
+                  label: (value) => value,
+                  onChanged: (value) => setState(() => _category = value),
+                ),
+              ),
+              const SizedBox(width: 8),
+              LiquidGlassIconButton(
+                icon: _searchExpanded ? Icons.close_rounded : Icons.search,
+                tooltip: _searchExpanded ? 'Close search' : 'Search documents',
+                onPressed: () => setState(() {
+                  _searchExpanded = !_searchExpanded;
+                  if (!_searchExpanded) {
+                    _searchController.clear();
+                    _searchQuery = '';
+                  }
+                }),
+              ),
+            ],
+          ),
+          ClipRect(
+            child: AnimatedSize(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : ExaDurations.state,
+              curve: ExaMotionCurves.state,
+              alignment: Alignment.topCenter,
+              child: _searchExpanded
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: LiquidGlassTextField(
+                        controller: _searchController,
+                        label: 'Search in this module',
+                        hintText: 'Title or academic year',
+                        textInputAction: TextInputAction.search,
+                        onChanged: (value) =>
+                            setState(() => _searchQuery = value),
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity, height: 0),
+            ),
           ),
           const SizedBox(height: 18),
           if (items.isEmpty)
-            const EmptyState(message: 'No materials in this category.')
+            EmptyState(
+              message: query.isEmpty
+                  ? 'No materials in this category.'
+                  : 'No materials match your search.',
+            )
           else ...[
             Padding(
               padding: const EdgeInsetsDirectional.only(bottom: 10),
@@ -604,27 +650,18 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-String _facultyCode(String id) => switch (id.toLowerCase()) {
-  'fst' => 'FST',
-  _ => id.toUpperCase().substring(0, id.length.clamp(1, 3)),
-};
+String _facultyCode(String id) => _hierarchyCode(id);
 
-String _facultyDisplayName(String id, String fallback) =>
-    switch (id.toLowerCase()) {
-      'fst' => 'Faculty of Science & Technology',
-      _ => fallback,
-    };
+String _facultyDisplayName(String id, String fallback) => fallback;
 
-String _departmentCode(String id) => switch (id.toLowerCase()) {
-  'mi' => 'MI',
-  _ => id.toUpperCase().substring(0, id.length.clamp(1, 3)),
-};
+String _departmentCode(String id) => _hierarchyCode(id);
 
-String _departmentDisplayName(String id, String fallback) =>
-    switch (id.toLowerCase()) {
-      'mi' => 'Mathematics & Computer Science',
-      _ => fallback,
-    };
+String _departmentDisplayName(String id, String fallback) => fallback;
+
+String _hierarchyCode(String id) {
+  final normalized = id.trim().toUpperCase();
+  return normalized.substring(0, normalized.length.clamp(1, 3));
+}
 
 String _semesterDisplayName(String name) {
   final normalized = name.trim().toUpperCase();

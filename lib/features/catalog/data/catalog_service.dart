@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -11,7 +13,7 @@ const String catalogUrl =
     'https://raw.githubusercontent.com/AbderrahmaneSAOUDI/exahub-data/main/catalog.json';
 
 class CatalogService {
-  CatalogService({Dio? dio})
+  CatalogService({Dio? dio, PdfDownloadService? downloads})
     : _dio =
           dio ??
           Dio(
@@ -19,14 +21,17 @@ class CatalogService {
               connectTimeout: const Duration(seconds: 4),
               receiveTimeout: const Duration(seconds: 5),
             ),
-          );
+          ),
+      _downloads = downloads ?? PdfDownloadService.shared;
 
   final Dio _dio;
+  final PdfDownloadService _downloads;
 
   Future<Catalog> loadCatalog() async {
     final directory = await getApplicationDocumentsDirectory();
     final cache = File('${directory.path}/catalog_cache.json');
 
+    late final Catalog catalog;
     try {
       final response = await _dio.get<String>(
         '$catalogUrl?refresh=${DateTime.now().millisecondsSinceEpoch}',
@@ -35,11 +40,10 @@ class CatalogService {
       final body = response.data;
       if (body == null || body.isEmpty)
         throw const FormatException('Empty catalog');
-      final faculty = _decode(body);
+      catalog = _decode(body);
       final temporary = File('${cache.path}.tmp');
       await temporary.writeAsString(body, flush: true);
       await temporary.rename(cache.path);
-      return faculty;
     } catch (_) {
       if (await cache.exists()) {
         try {
@@ -50,6 +54,8 @@ class CatalogService {
       }
       return _decode(await rootBundle.loadString('assets/mock_catalog.json'));
     }
+    await _downloads.reconcileCatalog(catalog);
+    return catalog;
   }
 
   Catalog _decode(String source) {
@@ -59,12 +65,23 @@ class CatalogService {
 }
 
 class PdfDownloadService {
+  static final PdfDownloadService shared = PdfDownloadService();
+
   PdfDownloadService({Dio? dio, Directory? downloadDirectory})
-    : _dio = dio ?? Dio(),
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 4),
+              receiveTimeout: const Duration(seconds: 10),
+            ),
+          ),
       _downloadDirectory = downloadDirectory;
 
   final Dio _dio;
   final Directory? _downloadDirectory;
+  final Map<String, Future<File>> _inFlight = {};
+  Map<String, ExamItem>? _latestCatalogItems;
 
   Future<Directory> _pdfDirectory() async {
     if (_downloadDirectory case final directory?) {
@@ -88,93 +105,264 @@ class PdfDownloadService {
   }
 
   Future<bool> isSolutionDownloaded(ExamItem item) async =>
-      _matchesSource(await solutionFileFor(item), item.solutionUrl);
+      await _readCachedPdf(await solutionFileFor(item), item.solutionUrl) !=
+      null;
 
   Future<bool> isDownloaded(ExamItem item) async =>
-      _matchesSource(await fileFor(item), item.pdfUrl);
+      await _readCachedPdf(await fileFor(item), item.pdfUrl) != null;
 
   Future<File> download(
     ExamItem item, {
     required void Function(int received, int total) onProgress,
-  }) async {
-    final target = await fileFor(item);
-    if (await _matchesSource(target, item.pdfUrl)) return target;
-    final temporary = File('${target.path}.part');
-    try {
-      await _dio.download(
-        item.pdfUrl,
-        temporary.path,
-        onReceiveProgress: onProgress,
-        options: Options(receiveTimeout: const Duration(minutes: 2)),
-      );
-      if (!await temporary.exists() || await temporary.length() == 0) {
-        throw const FileSystemException('Downloaded PDF is empty');
-      }
-      await _validatePdf(temporary);
-      await _replaceCachedFile(temporary, target, item.pdfUrl);
-      return target;
-    } catch (_) {
-      if (await temporary.exists()) await temporary.delete();
-      rethrow;
-    }
-  }
+  }) => _singleFlight(
+    'exam:${item.id}',
+    () => _ensureCurrent(item, item.pdfUrl, onProgress),
+  );
 
   Future<File> downloadSolution(
     ExamItem item, {
     required void Function(int received, int total) onProgress,
-  }) async {
+  }) {
     final url = item.solutionUrl;
     if (url == null) throw StateError('This item has no solution');
-    final target = await solutionFileFor(item);
-    if (await _matchesSource(target, url)) return target;
-    final temporary = File('${target.path}.part');
+    return _singleFlight(
+      'solution:${item.id}',
+      () => _ensureCurrent(item, url, onProgress, solution: true),
+    );
+  }
+
+  Future<File> _singleFlight(String key, Future<File> Function() task) async {
+    final active = _inFlight[key];
+    if (active != null) return active;
+    final next = task();
+    _inFlight[key] = next;
     try {
-      await _dio.download(
-        url,
-        temporary.path,
-        onReceiveProgress: onProgress,
-        options: Options(receiveTimeout: const Duration(minutes: 2)),
-      );
-      if (!await temporary.exists() || await temporary.length() == 0)
-        throw const FileSystemException('Downloaded solution is empty');
-      await _validatePdf(temporary);
-      await _replaceCachedFile(temporary, target, url);
-      return target;
-    } catch (_) {
-      if (await temporary.exists()) await temporary.delete();
+      return await next;
+    } finally {
+      if (identical(_inFlight[key], next)) _inFlight.remove(key);
+    }
+  }
+
+  Future<File> _ensureCurrent(
+    ExamItem item,
+    String sourceUrl,
+    void Function(int received, int total) onProgress, {
+    bool solution = false,
+  }) async {
+    _ensureMatchesLatestCatalog(item, sourceUrl, solution);
+    final target = solution ? await solutionFileFor(item) : await fileFor(item);
+    final cached = await _readCachedPdf(target, sourceUrl);
+    _PdfRemoteRevision? remote;
+    try {
+      remote = await _probeRemote(sourceUrl);
+    } on PdfNotFoundException {
+      await _removeCachedPdf(target);
+      rethrow;
+    } on DioException catch (error) {
+      if (error.response == null && cached != null) return target;
       rethrow;
     }
+
+    if (cached != null && remote?.etag != null && remote!.etag == cached.etag) {
+      return target;
+    }
+
+    var expectedRevision = remote;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final temporary = File('${target.path}.part');
+      try {
+        final response = await _dio.download(
+          sourceUrl,
+          temporary.path,
+          onReceiveProgress: onProgress,
+          options: Options(receiveTimeout: const Duration(minutes: 2)),
+        );
+        if (!await temporary.exists() || await temporary.length() == 0) {
+          throw const FileSystemException('Downloaded PDF is empty');
+        }
+        await _validatePdf(temporary);
+        final digest = await _sha256(temporary);
+        _ensureMatchesLatestCatalog(item, sourceUrl, solution);
+        final responseEtag = _strongEtag(response.headers.value('etag'));
+
+        if (expectedRevision?.etag != null &&
+            responseEtag != null &&
+            responseEtag != expectedRevision!.etag) {
+          await temporary.delete();
+          expectedRevision = await _probeRemote(sourceUrl);
+          continue;
+        }
+        if (expectedRevision?.etag != null && responseEtag == null) {
+          final afterDownload = await _probeRemote(sourceUrl);
+          if (afterDownload?.etag != expectedRevision!.etag) {
+            await temporary.delete();
+            expectedRevision = afterDownload;
+            continue;
+          }
+        }
+
+        final etag = responseEtag ?? expectedRevision?.etag;
+        if (cached != null && cached.sha256 == digest) {
+          await temporary.delete();
+          await _writeMetadata(target, sourceUrl, etag, digest);
+          return target;
+        }
+
+        await temporary.rename(target.path);
+        await _writeMetadata(target, sourceUrl, etag, digest);
+        return target;
+      } catch (_) {
+        if (await temporary.exists()) await temporary.delete();
+        rethrow;
+      }
+    }
+    throw StateError('The PDF changed repeatedly while it was downloading.');
   }
 
-  Future<bool> _matchesSource(File target, String? sourceUrl) async {
-    if (sourceUrl == null || !await target.exists()) return false;
-    final source = File('${target.path}.url');
-    if (!await source.exists()) return false;
+  Future<_PdfRemoteRevision?> _probeRemote(String sourceUrl) async {
+    final response = await _dio.head<void>(
+      sourceUrl,
+      options: Options(
+        receiveTimeout: const Duration(seconds: 10),
+        validateStatus: (status) =>
+            status == 404 ||
+            status == 405 ||
+            status == 501 ||
+            (status != null && status >= 200 && status < 300),
+      ),
+    );
+    if (response.statusCode == 404) throw const PdfNotFoundException();
+    if (response.statusCode == 405 || response.statusCode == 501) return null;
+    return _PdfRemoteRevision(
+      etag: _strongEtag(response.headers.value('etag')),
+    );
+  }
+
+  String? _strongEtag(String? value) {
+    if (value == null ||
+        value.trim().isEmpty ||
+        value.trimLeft().startsWith('W/')) {
+      return null;
+    }
+    return value.trim();
+  }
+
+  Future<_PdfCacheMetadata?> _readCachedPdf(
+    File target,
+    String? expectedUrl,
+  ) async {
+    if (expectedUrl == null || !await target.exists()) return null;
     try {
-      return (await source.readAsString()) == sourceUrl;
-    } on FileSystemException {
-      return false;
+      await _validatePdf(target);
+      final digest = await _sha256(target);
+      final metadataFile = File('${target.path}.metadata.json');
+      if (await metadataFile.exists()) {
+        final raw = jsonDecode(await metadataFile.readAsString());
+        if (raw is! Map<String, dynamic> || raw['url'] != expectedUrl) {
+          return null;
+        }
+        final storedHash = raw['sha256'];
+        if (storedHash is! String || storedHash != digest) return null;
+        return _PdfCacheMetadata(
+          url: expectedUrl,
+          etag: raw['etag'] as String?,
+          sha256: digest,
+        );
+      }
+
+      final legacySource = File('${target.path}.url');
+      if (await legacySource.exists() &&
+          await legacySource.readAsString() != expectedUrl) {
+        return null;
+      }
+      return _PdfCacheMetadata(url: expectedUrl, etag: null, sha256: digest);
+    } on Object {
+      return null;
     }
   }
 
-  Future<void> _replaceCachedFile(
-    File temporary,
+  Future<void> _writeMetadata(
     File target,
     String sourceUrl,
+    String? etag,
+    String digest,
   ) async {
-    if (await target.exists()) await target.delete();
-    final cached = await temporary.rename(target.path);
-    final source = File('${target.path}.url');
-    final sourceTemporary = File('${source.path}.tmp');
-    await sourceTemporary.writeAsString(sourceUrl, flush: true);
-    if (await source.exists()) await source.delete();
-    await sourceTemporary.rename(source.path);
-    if (await cached.length() == 0) {
-      await cached.delete();
-      if (await source.exists()) await source.delete();
-      throw const FileSystemException('Cached PDF is empty');
+    final metadataFile = File('${target.path}.metadata.json');
+    final temporary = File('${metadataFile.path}.tmp');
+    await temporary.writeAsString(
+      jsonEncode({'url': sourceUrl, 'etag': etag, 'sha256': digest}),
+      flush: true,
+    );
+    if (await metadataFile.exists()) await metadataFile.delete();
+    await temporary.rename(metadataFile.path);
+    final legacySource = File('${target.path}.url');
+    if (await legacySource.exists()) await legacySource.delete();
+  }
+
+  Future<void> _removeCachedPdf(File target) async {
+    for (final file in [
+      target,
+      File('${target.path}.metadata.json'),
+      File('${target.path}.url'),
+      File('${target.path}.part'),
+    ]) {
+      if (await file.exists()) await file.delete();
     }
   }
+
+  Future<void> reconcileCatalog(Catalog catalog) async {
+    final items = {
+      for (final faculty in catalog.faculties)
+        for (final department in faculty.departments)
+          for (final year in department.years)
+            for (final semester in year.semesters)
+              for (final module in semester.modules)
+                for (final item in module.exams)
+                  if (RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(item.id))
+                    item.id: item,
+    };
+    _latestCatalogItems = items;
+    final directory = await _pdfDirectory();
+
+    await for (final entry in directory.list()) {
+      if (entry is! File) continue;
+      final name = entry.uri.pathSegments.last;
+      if (name.endsWith('_solution.pdf')) {
+        final id = name.substring(0, name.length - '_solution.pdf'.length);
+        final item = items[id];
+        if (item == null || item.solutionUrl == null) {
+          await _removeCachedPdf(entry);
+        }
+      } else if (name.endsWith('.pdf')) {
+        final id = name.substring(0, name.length - '.pdf'.length);
+        if (!items.containsKey(id)) await _removeCachedPdf(entry);
+      } else if (name.endsWith('.pdf.metadata.json')) {
+        final pdfPath = name.substring(
+          0,
+          name.length - '.metadata.json'.length,
+        );
+        if (!await File('${directory.path}/$pdfPath').exists()) {
+          if (await entry.exists()) await entry.delete();
+        }
+      }
+    }
+  }
+
+  void _ensureMatchesLatestCatalog(
+    ExamItem item,
+    String sourceUrl,
+    bool solution,
+  ) {
+    final latestItems = _latestCatalogItems;
+    if (latestItems == null) return;
+    final latest = latestItems[item.id];
+    if (latest == null) throw const CatalogChangedException();
+    final latestUrl = solution ? latest.solutionUrl : latest.pdfUrl;
+    if (latestUrl != sourceUrl) throw const CatalogChangedException();
+  }
+
+  Future<String> _sha256(File file) async =>
+      (await sha256.bind(file.openRead()).first).toString();
 
   Future<void> _validatePdf(File file) async {
     final handle = await file.open();
@@ -201,4 +389,28 @@ class PdfDownloadService {
     }
     return id;
   }
+}
+
+class PdfNotFoundException implements Exception {
+  const PdfNotFoundException();
+}
+
+class CatalogChangedException implements Exception {
+  const CatalogChangedException();
+}
+
+class _PdfRemoteRevision {
+  const _PdfRemoteRevision({required this.etag});
+  final String? etag;
+}
+
+class _PdfCacheMetadata {
+  const _PdfCacheMetadata({
+    required this.url,
+    required this.etag,
+    required this.sha256,
+  });
+  final String url;
+  final String? etag;
+  final String sha256;
 }

@@ -32,7 +32,7 @@ class PdfViewerScreen extends StatefulWidget {
 
 class _PdfViewerScreenState extends State<PdfViewerScreen> {
   late final PdfDownloadService _downloads =
-      widget.downloadService ?? PdfDownloadService();
+      widget.downloadService ?? PdfDownloadService.shared;
   late File _file;
   bool _solution = false;
   bool _switching = false;
@@ -56,14 +56,12 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     try {
       final File target;
       if (showSolution) {
-        target = await _downloads.isSolutionDownloaded(widget.item)
-            ? await _downloads.solutionFileFor(widget.item)
-            : await _downloads.downloadSolution(
-                widget.item,
-                onProgress: (_, _) {},
-              );
+        target = await _downloads.downloadSolution(
+          widget.item,
+          onProgress: (_, _) {},
+        );
       } else {
-        target = await _downloads.fileFor(widget.item);
+        target = await _downloads.download(widget.item, onProgress: (_, _) {});
       }
       if (!mounted) return;
       setState(() {
@@ -73,14 +71,17 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
         _pages = widget.customPdfBuilder != null ? 1 : null;
         _page = 0;
       });
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() => _switching = false);
-        showLiquidGlassSnackBar(
-          context,
-          "Couldn't load the solution. Check your connection.",
-          isError: true,
-        );
+        final message = switch (error) {
+          PdfNotFoundException() =>
+            'This file is no longer published. Refresh the catalog.',
+          CatalogChangedException() =>
+            'The catalog changed. Refresh the document list and try again.',
+          _ => "Couldn't load the PDF. Check your connection.",
+        };
+        showLiquidGlassSnackBar(context, message, isError: true);
       }
     }
   }
@@ -112,6 +113,8 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     if (await exam.exists()) await exam.delete();
     if (await solution.exists()) await solution.delete();
     for (final file in [
+      File('${exam.path}.metadata.json'),
+      File('${solution.path}.metadata.json'),
       File('${exam.path}.url'),
       File('${solution.path}.url'),
     ]) {
@@ -297,9 +300,8 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
                 ),
                 child: Text(
                   'Remove saved files',
-                  style: ExaTypography.button(destructiveInk).copyWith(
-                    fontWeight: FontWeight.w400,
-                  ),
+                  style: ExaTypography.button(destructiveInk)
+                      .copyWith(fontWeight: FontWeight.w400),
                 ),
               ),
             ),

@@ -32,9 +32,9 @@ void main() {
   testWidgets('BrowseScreen displays error state and recovers on retry', (
     tester,
   ) async {
-    final json =
-        jsonDecode(File('assets/mock_catalog.json').readAsStringSync())
-            as Map<String, dynamic>;
+    final json = jsonDecode(
+      File('assets/mock_catalog.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
     final catalog = Catalog.fromJson(json);
     var shouldFail = true;
 
@@ -59,54 +59,55 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Faculty of Science & Technology'), findsOneWidget);
+    expect(find.text('كلية العلوم والتكنولوجيا - FST'), findsOneWidget);
   });
 
-  testWidgets('BrowseScreen navigates faculty, department, year, semester, module', (
-    tester,
-  ) async {
-    final json =
-        jsonDecode(File('assets/mock_catalog.json').readAsStringSync())
-            as Map<String, dynamic>;
-    final catalog = Catalog.fromJson(json);
+  testWidgets(
+    'BrowseScreen navigates faculty, department, year, semester, module',
+    (tester) async {
+      final json = jsonDecode(
+        File('assets/mock_catalog.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final catalog = Catalog.fromJson(json);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: BrowseScreen(catalogService: _FakeCatalogService(catalog)),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: BrowseScreen(catalogService: _FakeCatalogService(catalog)),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Faculty of Science & Technology'));
-    await tester.pumpAndSettle();
-    expect(find.text('Mathematics & Computer Science'), findsOneWidget);
+      await tester.tap(find.text('كلية العلوم والتكنولوجيا - FST'));
+      await tester.pumpAndSettle();
+      expect(find.text('قسم الرياضيات والإعلام الآلي - MI'), findsOneWidget);
 
-    await tester.tap(find.text('Mathematics & Computer Science'));
-    await tester.pumpAndSettle();
-    expect(find.text('First year'), findsOneWidget);
-    expect(find.text('Second year'), findsOneWidget);
-    expect(find.text('Third year'), findsOneWidget);
+      await tester.tap(find.text('قسم الرياضيات والإعلام الآلي - MI'));
+      await tester.pumpAndSettle();
+      expect(find.text('First year'), findsOneWidget);
+      expect(find.text('Second year'), findsOneWidget);
+      expect(find.text('Third year'), findsOneWidget);
 
-    await tester.tap(find.text('First year'));
-    await tester.pumpAndSettle();
-    expect(find.text('Semester 1'), findsOneWidget);
-    expect(find.text('Algebra and Analysis').first, findsOneWidget);
+      await tester.tap(find.text('First year'));
+      await tester.pumpAndSettle();
+      expect(find.text('Semester 1'), findsOneWidget);
+      expect(find.text('Algebra and Analysis').first, findsOneWidget);
 
-    await tester.tap(find.text('Algebra and Analysis').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Cours'), findsOneWidget);
-    expect(find.text('TD'), findsOneWidget);
-    expect(find.text('TP'), findsOneWidget);
-    expect(find.text('Algebra and Analysis Cours'), findsOneWidget);
-  });
+      await tester.tap(find.text('Algebra and Analysis').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Cours'), findsOneWidget);
+      expect(find.text('TD'), findsOneWidget);
+      expect(find.text('TP'), findsOneWidget);
+      expect(find.text('Algebra and Analysis Cours'), findsOneWidget);
+    },
+  );
 
   testWidgets('Narrow viewport RTL large text renders without overflow', (
     tester,
   ) async {
-    final json =
-        jsonDecode(File('assets/mock_catalog.json').readAsStringSync())
-            as Map<String, dynamic>;
+    final json = jsonDecode(
+      File('assets/mock_catalog.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
     final catalog = Catalog.fromJson(json);
 
     tester.view.physicalSize = const Size(320, 720);
@@ -132,7 +133,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Faculty of Science & Technology'), findsOneWidget);
+    expect(find.text('كلية العلوم والتكنولوجيا - FST'), findsOneWidget);
   });
 }
 

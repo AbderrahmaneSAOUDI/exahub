@@ -1,144 +1,150 @@
-# ExaHub mobile audit and release readiness — 2026-12-29
+# ExaHub mobile audit and release readiness — updated 2026-12-29
 
-## Decision
+## Decision summary
 
-**NO-GO for real mobile administration and release readiness.** The mobile app
-can read and cache the catalog and can build successfully, but its administrative
-mutations still use a personal GitHub PAT directly from the client. The app has
-no secure mobile session or API contract with ExaHub Admin. Create, edit, and
-delete have not been verified against an isolated write fixture or production.
-Do not use the mobile Admin screen to modify real academic content until that
-boundary is replaced and its complete write lifecycle is verified.
+This update fixes same-path PDF replacement detection, removes mobile GitHub
+writes, retires legacy credential keys, removes FST/MI-specific display logic,
+and adds local module search. The Android arm64 release build installed over
+the existing Redmi Note 8 Pro installation with `adb install -r`; the app
+reopened as `0.219.18` / code `18`, with the prior local signing certificate
+matching. No app data was cleared.
 
-The verified change in this audit fixes two PDF cache integrity defects and
-finishes the existing Flutter Material package migration. No repository data was
-mutated by these checks.
+Student browsing, hierarchy navigation, download behavior, and full animation
+performance are not completely accepted on-device: a personal floating
+messaging window took focus during the first navigation tap. I stopped device
+interaction at that point. Host regression checks and the build passed, but
+this leaves physical navigation/PDF workflow and controlled frame profiling
+unverified. Native mobile administration and Shorebird publication remain
+NO-GO.
 
-## Audit register
+## Status register
 
-| ID | Severity | Feature | Root cause and impact | Proposed action | Status |
-| --- | --- | --- | --- | --- | --- |
-| ADM-01 | P1 | Mobile authorization | `GitHubCatalogService` reads a user-entered PAT from Flutter secure storage and attaches it to direct GitHub Contents API requests. Secure storage protects at-rest data; it does not provide the server-side authorization boundary required by the project brief. | Replace direct GitHub access with a narrowly scoped ExaHub Admin API and establish a native sign-in/session contract. | BLOCKED |
-| ADM-02 | P1 | Delete consistency | `AdminScreen._confirmDelete` deletes the exam PDF and solution in separate remote operations before saving `catalog.json`. A later failure can leave a catalog entry pointing to a missing file, or leave files deleted while the entry remains. | Perform catalog and blob mutations in one server-side Git commit; add isolated failure and retry tests. | FAILED (design) |
-| ADM-03 | P1 | Create/edit consistency | Mobile upload writes PDFs and catalog metadata in separate Contents API calls. A failed later call can leave unreferenced files or an incomplete replacement. | Move mutations to ExaHub Admin's validated Git Data write service and extend it only after a versioned contract is agreed. | FAILED (design) |
-| ADM-04 | P1 | Cross-project access | ExaHub Admin already has authenticated server-side metadata update/delete (`POST /api/v1/documents/manage`) and PDF replacement (`PUT /api/v1/documents/{id}`) routes, plus PDF publication. Those routes use the existing browser session; no native authentication handoff is documented or implemented for the Flutter app. | Connect mobile to the existing validated endpoints only after an allowlisted native session handoff is designed and tested. | BLOCKED |
-| ADM-05 | P2 | Hierarchy paths | Mobile Admin builds GitHub paths with literal `FST/MI` even though the catalog model and browsing UI represent multiple faculties and departments. The current write form is therefore not a general hierarchy editor. | Derive paths from validated catalog hierarchy or explicitly constrain the feature to the observed supported scope. | NOT TESTED against other scopes |
-| CAT-01 | P1 | PDF refresh/cache | Cache filenames used only an exam ID. Existing files were returned without checking whether the catalog PDF URL had changed, so a replaced PDF could remain stale indefinitely. | Bind cached files to their exact source URL and redownload on mismatch. | VERIFIED |
-| CAT-02 | P2 | PDF download validation | A non-empty HTTP response was accepted as a PDF, including a possible HTML error page. | Check for a `%PDF-` header within the first 1024 bytes before caching. | VERIFIED |
-| BUILD-01 | P2 | Flutter Material imports | Local code used `package:material_ui/material_ui.dart` without declaring `material_ui`; analysis initially reported 1608 cascading issues. | Declare `material_ui: ^1.5.0`, resolve and lock dependencies, and retain the SDK migration. | VERIFIED |
-| MOT-01 | P2 | Motion and accessibility | Current source includes route and catalog loading transitions, staggered card entrances, and reduced-motion checks for those transitions. The requested complete motion coverage and device smoothness are not established. | Keep the restrained motion primitives; add scenario-specific tests and profile on supported physical devices. | PARTIALLY VERIFIED |
-
-## Supported catalog contract and scenarios
-
-The app's current schema is `faculties → departments → years → semesters →
-modules → exams`. `ExamItem` supports `Cours`, `TD`, and `TP`, an exam PDF URL,
-optional solution URL, academic year, and size metadata. The mobile Admin screen
-currently creates, edits, and removes exam items and their PDFs; it does not
-implement create/edit/delete for faculty, department, year, semester, or module.
-No broader entity support is claimed here.
-
-| Scenario | Status | Evidence or limitation |
+| Area | Status | Evidence / remaining boundary |
 | --- | --- | --- |
-| Flutter unit/widget/visual suite | VERIFIED | `flutter test`: 10 tests passed. Visual capture test ran in light and dark mode. |
-| PDF replacement under a stable exam ID | VERIFIED | `test/catalog_service_test.dart` changes the URL and verifies the new bytes replace the cached file. |
-| Invalid PDF response | VERIFIED | Same test serves non-PDF bytes and verifies rejection with no matching cached entry. |
-| Analyzer and formatting of touched Dart files | VERIFIED | `flutter analyze` reports no issues; `dart format` was run for the touched service, screens, and regression test. |
-| Release-equivalent Android arm64 build | VERIFIED | `flutter build apk --release --target-platform android-arm64` succeeded. |
-| Android install/upgrade and preserved application data | NOT TESTED | The connected Redmi Note 8 Pro disconnected during artifact inspection; the ExaHub process was running before the disconnect. No install, launch, or data-changing device action was performed. |
-| Admin create/read/update/delete on disposable fixture | NOT TESTED | No isolated server-side fixture or native auth contract exists. No real records were touched. |
-| Duplicate/concurrent writes, rate limits, missing permissions, failed upload/delete, retry recovery | NOT TESTED | The mobile direct-write flow has no end-to-end regression harness; local widget captures do not prove persistence. |
-| Cold/offline startup, slow connection, connection loss, malformed or large catalog | PARTIALLY VERIFIED | Catalog code has cache and bundled fallback paths; these scenarios were not exercised by this audit. |
-| Theme persistence, navigation stress, repeated panel opening | PARTIALLY VERIFIED | Existing source/tests cover UI states but not the complete restart or stress matrix. |
-| PDF open/download on physical device and replaced-PDF user flow | NOT TESTED | Host test verifies cache behavior only; no device flow was run. |
+| Student-facing application | PARTIALLY VERIFIED | Full Flutter tests, analyzer, arm64 release build, same-certificate in-place install, and launch passed. Physical academic navigation and PDF open/download were stopped when the floating messaging window took focus. |
+| PDF cache consistency | VERIFIED (host regressions) | Strong HTTP `ETag` plus SHA-256 sidecar; same-URL replacement, URL changes, unchanged content, solution updates, deletion, interrupted/invalid responses, corruption, offline/reconnect, restart, concurrency, and refresh during download tested. Cross-project live replacement remains untested. |
+| Academic hierarchy compatibility | VERIFIED (model/widget scope) | Generic `faculties → departments → years → semesters → modules → exams`; removed FST/MI display overrides. Multi-faculty and multi-department fixture round-trip and navigation tests pass. |
+| Native administration | NO-GO | Direct GitHub Contents API writes and file-picker form removed; mobile now opens the authenticated web dashboard. Admin has no documented native session handoff. No native CRUD or disposable cross-project fixture was run. |
+| Animation quality and performance | PARTIALLY VERIFIED | Shared motion tokens/switcher, search expansion, existing route/glass transitions and reduced-motion handling are in source and widget tests. No controlled before/after frame, jank, memory, or sustained-use profile was obtained; do not infer FPS. |
+| Android release readiness | PARTIALLY VERIFIED | Release APK built, manifest inspected, signature valid, local certificate matched installed package, in-place install and launch succeeded. Physical student workflow and a production distribution channel were not verified. |
+| Shorebird publication readiness | NO-GO | Local app is `0.219.18+18`; Shorebird's active Android release is `1.0.0+3`, managed signing, and Flutter revision `6ca4322a…` / 3.50.4. Local APK is Flutter 3.50.2 / revision `7ba05ddf…`. No patch was published; a new compatible release and signing/owner review would be required. |
 
-## Motion system
+## PDF cache revision contract
 
-The current implementation preserves Liquid Glass and uses `buildGlassRoute`
-for forward/reverse route transitions, `AnimatedSwitcher` for catalog loading,
-error, and content states, and `GlassEntrance` for restrained staggered row
-entrances. `GlassEntrance` disposes its timer/controller and skips movement when
-`MediaQuery.disableAnimationsOf(context)` is true. The route and catalog switch
-also honor that preference.
+ExaHub Admin replaces a PDF while retaining its path. Mobile therefore no longer
+uses path or URL equality as proof that the bytes are unchanged. It probes the
+current URL with `HEAD` and a strong `ETag`; cached bytes are accepted only when
+the `ETag` matches the sidecar. Every stored file is checked for a `%PDF-`
+header and its SHA-256 is stored and verified locally. If `HEAD` is unavailable,
+valid cached content remains available offline; when connected without a strong
+`ETag`, mobile downloads and hashes the body rather than trusting an old copy.
 
-The visual capture suite passed, but it is a widget-level rendering check. It
-does not verify startup animation, bottom navigation, every modal/control,
-animation interruption under rapid navigation, reduced-motion behavior on a
-device, blur cost, or frame timing. Those items remain **NOT TESTED**. No claim
-of 60 FPS or 120 FPS is made.
+Downloads go to a temporary file. The service validates the body and checks
+revision consistency before replacing the old file. A changed ETag during the
+GET triggers one retry. Failed/invalid responses leave the last valid file
+intact. A confirmed HTTP 404 removes that document's cached exam/solution.
+Successful fresh catalog reconciliation removes cache entries no longer
+present; a catalog refresh that removes or changes an item while its download
+is running prevents stale bytes from being committed. Cache metadata is local
+and does not alter `catalog.json` or add schema fields.
 
-## Performance and build
+Admin's catalog API currently exposes catalog/blob commit metadata, not a
+per-PDF revision field. Strong HTTP ETag is the shared read contract where the
+origin provides one; if the origin omits it, body validation and digest-based
+refresh are used. The mocked local server tests exercise this contract; they do
+not establish a live cross-project write/read scenario.
 
-- Build mode: Android release.
-- Target: `android-arm64`.
-- Artifact: `build/app/outputs/flutter-apk/app-release.apk`.
-- Artifact size at the completed build: 11,759,677 bytes (11.76 MB decimal).
-- Packaged version metadata: `0.219.17`, Android version code `17`.
-- APK signature: verified with `apksigner`; certificate fingerprint is kept out
-  of this report.
-- Build result: succeeded; final Gradle `assembleRelease` took 97.8 seconds.
-- Runtime startup, build/raster frame times, jank, memory, scroll, and repeated
-  navigation: **NOT TESTED**. No before/after device measurements exist.
-- Flutter reported that Gradle 9.3.1, AGP 9.1.1, and Kotlin 2.4.10 will need
-  upgrades before later Flutter releases drop support. They did not fail this
-  build; toolchain upgrades are not included in this change.
+## Hierarchy, search, and cache identity
 
-## ExaHub Admin integration and security
+The app traverses the hierarchy supplied by the catalog. FST and MI are no
+longer substituted with app-owned English labels. Existing IDs and serialized
+fields remain unchanged. Module search expands in place and filters document
+title and academic year within the selected category. Search expansion uses the
+shared motion duration and becomes immediate when reduced motion is requested.
 
-Local ExaHub Admin source has authenticated read endpoints, PDF publication at
-`POST /api/v1/documents/publish`, metadata update/delete at
-`POST /api/v1/documents/manage`, and PDF replacement at
-`PUT /api/v1/documents/{id}`. `manageCatalogDocument` applies a metadata change
-or removes an entry and referenced PDFs in one Git commit; replacement also
-uses the server-side Git Data write service. The browser E2E suite includes
-`catalog supports confirmed metadata edit, PDF replacement, and deletion
-requests` with mocked API requests. This is local source and mock-test evidence,
-not a real production write.
+The current mock catalog has 30 exam records and 30 unique exam IDs. The mobile
+cache filename remains keyed by the canonical document ID; no ID collision was
+found in that fixture. The service validates IDs before using them as filenames.
 
-The mobile app still requests GitHub Contents API access with its configured
-PAT and does not call these Admin routes. ExaHub Admin's
-`project-docs/mobile-integration.md` confirms there is no native authentication
-handoff. Its browser uses an HttpOnly cookie session, administrator allowlist,
-exact Origin checks, and CSRF checks for mutations. A native handoff must
-preserve those controls, the server-only repository credential, optimistic
-conflict handling, schema/path validation, and atomic catalog/PDF operations.
-The minimum next step is to define and implement that handoff in ExaHub Admin,
-then adapt the Flutter client to the existing routes and test against an
-isolated repository fixture. No production write credential or academic record
-was used in this audit.
+## Administration and credential handling
 
-## Release readiness checklist
+`github_catalog_service.dart` and the native write form were removed, along
+with the now-unused `file_picker` dependency. The mobile screen offers a
+system-browser link to `https://www.saoudi.online/exahub-admin/`; sign-in and
+writes remain on the Admin server. There is no cookie copying, token-bearing
+deep link, native token, or fake local persistence. Widget tests verify the
+route and browser-launch failure message.
 
-- [x] `material_ui` dependency resolves and analyzer passes.
-- [x] PDF cache refreshes after source URL replacement.
-- [x] Non-PDF response is rejected before it becomes a cache entry.
-- [x] Widget/unit/visual tests pass.
-- [x] Android arm64 release artifact builds.
-- [ ] Secure mobile Admin authentication and server-side mutation API.
-- [ ] Atomic create, edit, replacement, and delete verification on disposable data.
-- [ ] Physical-device installation, data preservation, core navigation, and PDF
-      flow checks.
-- [ ] Profile-mode performance measurements and repeated-navigation checks.
-- [ ] Production Admin publishing configuration and live readiness verification.
-- [ ] Shorebird compatibility/release decision and owner visual review.
+At app startup, ExaHub attempts to delete the legacy secure-storage keys for
+the old GitHub token/owner/repository/branch. It never reads or logs their
+values, and logs only a generic cleanup failure. The old client implementation
+accepted a user-entered GitHub token, so if a privileged token was ever entered
+there, the owner should revoke/rotate it. This audit did not inspect or print
+stored credential values and cannot determine whether a live token was present.
 
-**Recommendation: NO-GO.** The read-only browsing build is locally buildable;
-the full requested product and secure mobile administration are not verified.
-No Shorebird release, production deployment, or production content mutation was
-performed.
+The Admin project already has server-side document management/replacement
+routes, but its browser session is HttpOnly and its docs do not define an
+allowlisted, replay-safe native handoff. The existing mutation boundary is used
+by the web dashboard only. Native CRUD and the 13-step isolated Admin/mobile
+scenario remain NOT TESTED until that contract and disposable fixture exist.
 
-## Commands and actual results
+## Motion, rendering, and performance
 
-- `python3 .agents/bin/brief.py flutter analyze` — passed, no issues.
-- `python3 .agents/bin/brief.py flutter test test/catalog_service_test.dart` —
-  passed, 1 test.
-- `python3 .agents/bin/brief.py flutter test` — passed, 10 tests.
-- `dart format lib/features/catalog/data/catalog_service.dart lib/features/catalog/presentation/browse_screen.dart lib/features/catalog/presentation/pdf_viewer_screen.dart test/catalog_service_test.dart` — completed; no formatting changes on final run.
-- `flutter pub get` — passed; added `material_ui 1.14.0` and updated `pubspec.lock`.
-- `python3 .agents/bin/brief.py flutter build apk --release --target-platform android-arm64` — passed.
-- `git diff --check` — passed before documentation/version finalization.
+A shared `ExaMotionCurves` set and `ExaMotionSwitcher` now cover catalog
+loading/error/content transitions. Route transitions use those curves. Module
+search expansion uses `AnimatedSize` and reduced-motion preference. Existing
+Liquid Glass press, segmented controls, radio indicators, sheets/dialogs,
+skeleton shimmer, route transitions, and ambient shader remain in place. The
+admin page is now a browser handoff, so its former native edit panels no longer
+exist in mobile.
 
-An earlier full test run failed because the new PDF fixture used `%PDF ` instead
-of the required `%PDF-` header. The fixture was corrected, the targeted test
-passed, and the full suite then passed. The first analyzer run also failed while
-the local `material_ui` import lacked a declared dependency; adding the package
-fixed it. No tests were disabled.
+No redesign of the shader or blanket blur removal was made. The current glass
+surfaces still use bounded `BackdropFilter`, clipping, custom optical painting,
+and the ambient fragment shader; this update did not run a GPU trace. Startup,
+all rapid-interaction patterns, repeated expansion, long-running memory, and
+before/after build/raster frame timing are **NOT TESTED**. The device reports
+60 Hz (16.67 ms frame budget), but no controlled sample was collected. A
+`dumpsys gfxinfo` snapshot spanning prior app use was excluded because it was
+not a controlled run. No smoothness/FPS claim is made.
+
+## Physical device and release artifact
+
+- Device: authorized Redmi Note 8 Pro (`begoniain`, USB ADB).
+- Installed before update: `0.218.16`, code `16`.
+- Built artifact: `build/app/outputs/flutter-apk/app-release.apk`.
+- Artifact bytes: 11,855,333 (about 11.86 MB decimal).
+- Manifest: package `com.exahub.exahub`, `versionName=0.219.18`, `versionCode=18`, min SDK 24, target SDK 36.
+- Signature: `apksigner verify` passed; SHA-256 signer digest matched the installed base APK. The digest and key material are not included here.
+- Install: `adb install -r` succeeded; `am start -n com.exahub.exahub/.MainActivity` brought the updated app to foreground. Installed metadata then showed `0.219.18` / `18`. No uninstall, app-data clear, Wi-Fi change, or hotspot change was performed.
+- Physical verification stopped after a floating personal messaging overlay unexpectedly took focus on the first navigation tap. No messages were inspected further. PDF download/open and the same-URL live replacement scenario were not exercised on-device.
+- Runtime log scan after launch found no ExaHub fatal exception or unhandled error. `uiautomator dump` emitted a Xiaomi/MIUI missing theme-config warning; its output was not used as app evidence.
+
+## Versioning and Shorebird
+
+`pubspec.yaml` is now `0.219.18+18`; `aapt dump badging` reports `0.219.18` and code `18`; the updated device reports the same. There are zero Git tags in this repository. The working branch is `main`; final commit and remote-tip evidence are in the delivery summary.
+
+`shorebird.yaml` selects app ID `4b872693-d467-439a-8e17-0ca46a537883`. Read-only `shorebird releases list --app-id … --platform android --json` returned active `1.0.0+3` with Shorebird-managed Android signing, plus active `1.0.0+2` and draft `1.0.0+1`. These are not the app's `pubspec` version sequence. Current Flutter build revision/toolchain differs from the active Shorebird release. No release or patch was published. Local APK upgrade compatibility with the currently installed local signer is verified; compatibility with the Shorebird-managed distribution signer is not established.
+
+## Golden-image review
+
+The 34 modified PNGs were generated by the prior visual-capture test run. The preceding WOFF2 substitution rendered text as black blocks; the original supplied Google Sans TTF files were restored. Visual captures now use readable fixture labels for the faculty/department while production continues to show the catalog's Arabic strings; the home capture also waits for the catalog transition to finish, avoiding overlapping loading skeletons. Light/dark `00-home-faculties` and `01-years` images were regenerated and visually reviewed. `03-module-tp` now shows the added search control, and `15-empty-category` reflects its new layout. The obsolete native Admin catalog/settings/upload/edit/delete/error and popup captures were removed because those mobile forms no longer exist. New light/dark `10-admin-web-dashboard` captures were generated and visually reviewed; they show the safe browser route. No screenshot update was used to hide a visual regression.
+
+## Checks and results
+
+- `flutter test` — passed, 21 tests, including visual capture, model compatibility, search/filter, Admin browser-route feedback, credential-key cleanup, and PDF cache regressions.
+- `flutter analyze` — passed, no issues.
+- `dart format` on touched Dart files — completed.
+- `git diff --check` — passed before final report/commit staging; rerun before commit.
+- `flutter build apk --release --target-platform android-arm64` — passed in 165.8 seconds; artifact and metadata listed above.
+- `apksigner verify` — passed; certificate comparison against the installed APK matched.
+- `adb install -r` and activity launch — passed; app data preserved.
+- Shorebird release listing — read-only lookup succeeded; no publication attempted.
+- Failed checks: an initial focused test run exposed Uri/String fixture type errors; fixed with explicit URL strings. The next run exposed a non-const `Uri` declaration and an overly strict text finder; fixed, then focused tests passed. Initial full suite exposed stale assertions for the removed FST/MI label overrides; assertions now use the actual catalog-provided Arabic labels, and full `flutter test` passed. A later exact-refresh fixture exposed a catalog URL mismatch; the test now reconciles the moved URL before requesting it, and the focused cache suite passed. An initial signing comparison shell script could not find `apksigner` on `PATH`; rerun with the Android SDK tool path passed. No failed test was disabled.
+
+## Remaining blockers and owner actions
+
+1. If a privileged GitHub token was ever entered in an older ExaHub build, revoke/rotate it; mobile now retires the legacy keys without revealing values.
+2. To enable native Admin, define and implement a secure server-native session contract with authorization, replay protection, revocation/expiry/logout, then test all CRUD and PDF replacement operations against a disposable Admin fixture.
+3. Complete physical browse/search/download/PDF/cache replacement and animation checks with the messaging overlay out of the way, without disabling network connectivity; then collect a controlled profile trace on the 60 Hz device.
+4. Reconcile the `0.219.18+18` app release with Shorebird's `1.0.0+3` managed-signing line and Flutter revision. A new Shorebird release decision is needed before publishing; no patch is compatible by assumption.
+5. Cross-project Admin/mobile create-upload-edit-replace-solution-delete-restart verification remains BLOCKED on the native/shared fixture and was not run against real academic content.

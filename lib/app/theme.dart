@@ -94,6 +94,52 @@ abstract final class ExaDurations {
   static const Duration shimmer = Duration(milliseconds: 1400);
 }
 
+abstract final class ExaMotionCurves {
+  static const Curve enter = Curves.easeOutCubic;
+  static const Curve exit = Curves.easeInCubic;
+  static const Curve state = Curves.easeInOutCubic;
+}
+
+/// Shared keyed state transition that follows the platform motion preference.
+class ExaMotionSwitcher extends StatelessWidget {
+  const ExaMotionSwitcher({
+    super.key,
+    required this.child,
+    this.duration = ExaDurations.state,
+    this.offset = const Offset(0, 0.025),
+  });
+
+  final Widget child;
+  final Duration duration;
+  final Offset offset;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: duration,
+    switchInCurve: ExaMotionCurves.enter,
+    switchOutCurve: ExaMotionCurves.exit,
+    transitionBuilder: (child, animation) {
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      final motion = CurvedAnimation(
+        parent: animation,
+        curve: ExaMotionCurves.enter,
+        reverseCurve: ExaMotionCurves.exit,
+      );
+      return FadeTransition(
+        opacity: motion,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: offset,
+            end: Offset.zero,
+          ).animate(motion),
+          child: child,
+        ),
+      );
+    },
+    child: child,
+  );
+}
+
 /// Compact Google Sans type scale matching the references.
 abstract final class ExaTypography {
   static const String fontFamily = 'Google Sans';
@@ -210,8 +256,8 @@ PageRoute<T> buildGlassRoute<T>({
     if (MediaQuery.disableAnimationsOf(context)) return child;
     final curved = CurvedAnimation(
       parent: animation,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
+      curve: ExaMotionCurves.enter,
+      reverseCurve: ExaMotionCurves.exit,
     );
     return FadeTransition(
       opacity: curved,

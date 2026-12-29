@@ -7,7 +7,6 @@ import 'package:ExaHub/app/catalog_tiles.dart';
 import 'package:ExaHub/app/liquid_glass.dart';
 import 'package:ExaHub/app/theme.dart';
 import 'package:ExaHub/features/catalog/data/catalog_service.dart';
-import 'package:ExaHub/features/catalog/data/github_catalog_service.dart';
 import 'package:ExaHub/features/catalog/models/catalog.dart';
 import 'package:ExaHub/features/catalog/presentation/admin_screen.dart';
 import 'package:ExaHub/features/catalog/presentation/browse_screen.dart';
@@ -22,12 +21,12 @@ const _outputDir = 'artifacts/liquid-glass-redesign';
 Future<void> _loadFonts() async {
   final googleSans = FontLoader('Google Sans');
   for (final path in const [
-    'assets/fonts/GoogleSans-Regular.woff2',
-    'assets/fonts/GoogleSans-Medium.woff2',
-    'assets/fonts/GoogleSans-Bold.woff2',
-    'assets/fonts/GoogleSans-Italic.woff2',
-    'assets/fonts/GoogleSans-MediumItalic.woff2',
-    'assets/fonts/GoogleSans-BoldItalic.woff2',
+    'assets/fonts/GoogleSans-Regular copy.ttf',
+    'assets/fonts/GoogleSans-Medium.ttf',
+    'assets/fonts/GoogleSans-Bold.ttf',
+    'assets/fonts/GoogleSans-Italic.ttf',
+    'assets/fonts/GoogleSans-MediumItalic.ttf',
+    'assets/fonts/GoogleSans-BoldItalic.ttf',
   ]) {
     final bytes = File(path).readAsBytesSync();
     googleSans.addFont(Future.value(ByteData.sublistView(bytes)));
@@ -58,20 +57,6 @@ class _StubCatalogService extends CatalogService {
     if (fail) throw const SocketException('Offline');
     return catalog!;
   }
-}
-
-class _StubGitHubService extends GitHubCatalogService {
-  @override
-  Future<String?> get token async => '••••••••••••••';
-
-  @override
-  Future<String> get owner async => 'AbderrahmaneSAOUDI';
-
-  @override
-  Future<String> get repo async => 'exahub-data';
-
-  @override
-  Future<String> get branch async => 'main';
 }
 
 Future<void> _captureWidget(
@@ -136,9 +121,7 @@ Future<void> _captureWidget(
 
   final boundary =
       boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-  final image = await tester.runAsync(
-    () => boundary.toImage(pixelRatio: dpr),
-  );
+  final image = await tester.runAsync(() => boundary.toImage(pixelRatio: dpr));
   final bytes = await tester.runAsync(
     () => image!.toByteData(format: ui.ImageByteFormat.png),
   );
@@ -156,24 +139,24 @@ void main() {
     tester,
   ) async {
     await tester.runAsync(_loadFonts);
-    final rawJson =
-        jsonDecode(File('assets/mock_catalog.json').readAsStringSync())
+    final visualCatalog = jsonDecode(
+      File('assets/mock_catalog.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final visualFaculty =
+        (visualCatalog['faculties'] as List<dynamic>).first
             as Map<String, dynamic>;
-    final catalog = Catalog.fromJson(rawJson);
+    visualFaculty['name'] = 'Faculty of Science & Technology';
+    final visualDepartment =
+        (visualFaculty['departments'] as List<dynamic>).first
+            as Map<String, dynamic>;
+    visualDepartment['name'] = 'Mathematics & Computer Science';
+    final catalog = Catalog.fromJson(visualCatalog);
     final faculty = catalog.faculties.first;
     final department = faculty.departments.first;
     final l1 = department.years.first;
     final module = l1.semesters.first.modules.first;
     final cours = module.exams.first;
     final tp = module.exams.last;
-    final adminRow = (
-      year: l1,
-      semester: l1.semesters.first,
-      module: module,
-      item: cours,
-    );
-    final github = _StubGitHubService();
-
     for (final brightness in const [Brightness.light, Brightness.dark]) {
       final mode = brightness == Brightness.dark ? 'dark' : 'light';
       appThemeMode.value = brightness == Brightness.dark
@@ -236,75 +219,9 @@ void main() {
 
       await _captureWidget(
         tester,
-        '10-admin-catalog-$mode.png',
+        '10-admin-web-dashboard-$mode.png',
         brightness,
-        AdminScreen(githubService: github, initialCatalogJson: rawJson),
-        pushed: true,
-      );
-
-      await _captureWidget(
-        tester,
-        '11-admin-settings-$mode.png',
-        brightness,
-        AdminGitHubSettingsScreen(githubService: github),
-        pushed: true,
-      );
-
-      await _captureWidget(
-        tester,
-        '12-admin-upload-$mode.png',
-        brightness,
-        AdminMaterialFormScreen.upload(
-          githubService: github,
-          catalog: catalog,
-        ),
-        pushed: true,
-      );
-
-      await _captureWidget(
-        tester,
-        '13-admin-edit-$mode.png',
-        brightness,
-        AdminMaterialFormScreen.edit(githubService: github, row: adminRow),
-        pushed: true,
-      );
-
-      await _captureWidget(
-        tester,
-        '14-admin-delete-sheet-$mode.png',
-        brightness,
-        Stack(
-          children: [
-            AdminScreen(githubService: github, initialCatalogJson: rawJson),
-            Positioned.fill(
-              child: ColoredBox(
-                color: Colors.black.withValues(
-                  alpha: brightness == Brightness.dark ? 0.34 : 0.14,
-                ),
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: LiquidGlassBottomSheet(
-                    title: 'Delete material?',
-                    message: 'Remove this material and its PDF files?',
-                    destructiveTint: true,
-                    actions: [
-                      LiquidGlassButton(
-                        label: 'Delete material',
-                        style: LiquidGlassButtonStyle.destructive,
-                        onPressed: () {},
-                      ),
-                      LiquidGlassButton(
-                        label: 'Cancel',
-                        style: LiquidGlassButtonStyle.secondary,
-                        onPressed: () {},
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+        const AdminScreen(),
         pushed: true,
       );
 
@@ -363,7 +280,10 @@ void main() {
                 onTap: () {},
               ),
               const SizedBox(height: 16),
-              const GlassProgressIndicator(label: 'Downloading', progress: 0.64),
+              const GlassProgressIndicator(
+                label: 'Downloading',
+                progress: 0.64,
+              ),
             ],
           ),
         ),
@@ -380,32 +300,12 @@ void main() {
 
       await _captureWidget(
         tester,
-        '20-admin-error-$mode.png',
-        brightness,
-        AdminScreen(
-          githubService: github,
-          initialError: 'Check repository access and token.',
-        ),
-        pushed: true,
-      );
-
-      await _captureWidget(
-        tester,
-        '21-popup-menu-$mode.png',
-        brightness,
-        AdminScreen(githubService: github, initialCatalogJson: rawJson),
-        pushed: true,
-        afterPump: (t) async {
-          await t.tap(find.byTooltip('Material actions').first);
-          await t.pump(const Duration(milliseconds: 250));
-        },
-      );
-
-      await _captureWidget(
-        tester,
         '00-home-faculties-$mode.png',
         brightness,
         BrowseScreen(catalogService: _StubCatalogService(catalog: catalog)),
+        afterPump: (t) async {
+          await t.pump(const Duration(milliseconds: 350));
+        },
       );
     }
 
