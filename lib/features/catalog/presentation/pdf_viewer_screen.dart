@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_pdfview/flutter_pdfview.dart';
 
 import '../../../app/liquid_glass.dart';
@@ -56,15 +56,14 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     try {
       final File target;
       if (showSolution) {
-        final cached = await _downloads.solutionFileFor(widget.item.id);
-        target = await cached.exists()
-            ? cached
+        target = await _downloads.isSolutionDownloaded(widget.item)
+            ? await _downloads.solutionFileFor(widget.item)
             : await _downloads.downloadSolution(
                 widget.item,
                 onProgress: (_, _) {},
               );
       } else {
-        target = await _downloads.fileFor(widget.item.id);
+        target = await _downloads.fileFor(widget.item);
       }
       if (!mounted) return;
       setState(() {
@@ -108,10 +107,16 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
       ),
     );
     if (confirmed != true) return;
-    final exam = await _downloads.fileFor(widget.item.id);
-    final solution = await _downloads.solutionFileFor(widget.item.id);
+    final exam = await _downloads.fileFor(widget.item);
+    final solution = await _downloads.solutionFileFor(widget.item);
     if (await exam.exists()) await exam.delete();
     if (await solution.exists()) await solution.delete();
+    for (final file in [
+      File('${exam.path}.url'),
+      File('${solution.path}.url'),
+    ]) {
+      if (await file.exists()) await file.delete();
+    }
     if (mounted) Navigator.of(context).pop();
   }
 

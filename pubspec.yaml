@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 0.218.16+16
+version: 0.219.17+17
 
 environment:
   sdk: ^3.13.0-134.0.dev
@@ -30,6 +30,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.5.0
 
   dio: ^5.9.0
   path_provider: ^2.1.5
@@ -61,18 +62,18 @@ flutter:
   fonts:
     - family: Google Sans
       fonts:
-        - asset: assets/fonts/GoogleSans-Regular copy.ttf
+        - asset: assets/fonts/GoogleSans-Regular.woff2
           weight: 400
-        - asset: assets/fonts/GoogleSans-Medium.ttf
+        - asset: assets/fonts/GoogleSans-Medium.woff2
           weight: 500
-        - asset: assets/fonts/GoogleSans-Bold.ttf
+        - asset: assets/fonts/GoogleSans-Bold.woff2
           weight: 700
-        - asset: assets/fonts/GoogleSans-Italic.ttf
+        - asset: assets/fonts/GoogleSans-Italic.woff2
           style: italic
-        - asset: assets/fonts/GoogleSans-MediumItalic.ttf
+        - asset: assets/fonts/GoogleSans-MediumItalic.woff2
           weight: 500
           style: italic
-        - asset: assets/fonts/GoogleSans-BoldItalic.ttf
+        - asset: assets/fonts/GoogleSans-BoldItalic.woff2
           weight: 700
           style: italic
   assets:

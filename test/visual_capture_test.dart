@@ -12,7 +12,7 @@ import 'package:ExaHub/features/catalog/models/catalog.dart';
 import 'package:ExaHub/features/catalog/presentation/admin_screen.dart';
 import 'package:ExaHub/features/catalog/presentation/browse_screen.dart';
 import 'package:ExaHub/features/catalog/presentation/pdf_viewer_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,12 +22,12 @@ const _outputDir = 'artifacts/liquid-glass-redesign';
 Future<void> _loadFonts() async {
   final googleSans = FontLoader('Google Sans');
   for (final path in const [
-    'assets/fonts/GoogleSans-Regular copy.ttf',
-    'assets/fonts/GoogleSans-Medium.ttf',
-    'assets/fonts/GoogleSans-Bold.ttf',
-    'assets/fonts/GoogleSans-Italic.ttf',
-    'assets/fonts/GoogleSans-MediumItalic.ttf',
-    'assets/fonts/GoogleSans-BoldItalic.ttf',
+    'assets/fonts/GoogleSans-Regular.woff2',
+    'assets/fonts/GoogleSans-Medium.woff2',
+    'assets/fonts/GoogleSans-Bold.woff2',
+    'assets/fonts/GoogleSans-Italic.woff2',
+    'assets/fonts/GoogleSans-MediumItalic.woff2',
+    'assets/fonts/GoogleSans-BoldItalic.woff2',
   ]) {
     final bytes = File(path).readAsBytesSync();
     googleSans.addFont(Future.value(ByteData.sublistView(bytes)));

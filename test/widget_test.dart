@@ -6,7 +6,7 @@ import 'package:ExaHub/features/catalog/data/catalog_service.dart';
 import 'package:ExaHub/features/catalog/models/catalog.dart';
 import 'package:ExaHub/features/catalog/presentation/browse_screen.dart';
 import 'package:ExaHub/main.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeCatalogService extends CatalogService {

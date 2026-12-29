@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/catalog_tiles.dart';
 import '../../../app/liquid_glass.dart';
@@ -337,7 +337,7 @@ class _ModulePageState extends State<ModulePage> {
     final cached = <String>{};
     for (final item in widget.module.exams) {
       try {
-        if (await _downloads.isDownloaded(item.id)) cached.add(item.id);
+        if (await _downloads.isDownloaded(item)) cached.add(item.id);
       } on Object {
         // Ignore invalid local cache checks for malformed IDs.
       }
@@ -352,9 +352,8 @@ class _ModulePageState extends State<ModulePage> {
       _progress = 0;
     });
     try {
-      final file = await _downloads.fileFor(item.id);
-      final local = await file.exists()
-          ? file
+      final local = await _downloads.isDownloaded(item)
+          ? await _downloads.fileFor(item)
           : await _downloads.download(
               item,
               onProgress: (received, total) {

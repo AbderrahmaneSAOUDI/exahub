@@ -59,38 +59,46 @@ class CatalogService {
 }
 
 class PdfDownloadService {
-  PdfDownloadService({Dio? dio}) : _dio = dio ?? Dio();
+  PdfDownloadService({Dio? dio, Directory? downloadDirectory})
+    : _dio = dio ?? Dio(),
+      _downloadDirectory = downloadDirectory;
 
   final Dio _dio;
+  final Directory? _downloadDirectory;
 
   Future<Directory> _pdfDirectory() async {
+    if (_downloadDirectory case final directory?) {
+      await directory.create(recursive: true);
+      return directory;
+    }
     final documents = await getApplicationDocumentsDirectory();
     final directory = Directory('${documents.path}/pdfs');
     await directory.create(recursive: true);
     return directory;
   }
 
-  Future<File> fileFor(String id) async {
-    final safeId = _safeId(id);
+  Future<File> fileFor(ExamItem item) async {
+    final safeId = _safeId(item.id);
     return File('${(await _pdfDirectory()).path}/$safeId.pdf');
   }
 
-  Future<File> solutionFileFor(String id) async {
-    final safeId = _safeId(id);
+  Future<File> solutionFileFor(ExamItem item) async {
+    final safeId = _safeId(item.id);
     return File('${(await _pdfDirectory()).path}/${safeId}_solution.pdf');
   }
 
-  Future<bool> isSolutionDownloaded(String id) async =>
-      (await solutionFileFor(id)).exists();
+  Future<bool> isSolutionDownloaded(ExamItem item) async =>
+      _matchesSource(await solutionFileFor(item), item.solutionUrl);
 
-  Future<bool> isDownloaded(String id) async => (await fileFor(id)).exists();
+  Future<bool> isDownloaded(ExamItem item) async =>
+      _matchesSource(await fileFor(item), item.pdfUrl);
 
   Future<File> download(
     ExamItem item, {
     required void Function(int received, int total) onProgress,
   }) async {
-    final target = await fileFor(item.id);
-    if (await target.exists()) return target;
+    final target = await fileFor(item);
+    if (await _matchesSource(target, item.pdfUrl)) return target;
     final temporary = File('${target.path}.part');
     try {
       await _dio.download(
@@ -102,7 +110,9 @@ class PdfDownloadService {
       if (!await temporary.exists() || await temporary.length() == 0) {
         throw const FileSystemException('Downloaded PDF is empty');
       }
-      return await temporary.rename(target.path);
+      await _validatePdf(temporary);
+      await _replaceCachedFile(temporary, target, item.pdfUrl);
+      return target;
     } catch (_) {
       if (await temporary.exists()) await temporary.delete();
       rethrow;
@@ -115,8 +125,8 @@ class PdfDownloadService {
   }) async {
     final url = item.solutionUrl;
     if (url == null) throw StateError('This item has no solution');
-    final target = await solutionFileFor(item.id);
-    if (await target.exists()) return target;
+    final target = await solutionFileFor(item);
+    if (await _matchesSource(target, url)) return target;
     final temporary = File('${target.path}.part');
     try {
       await _dio.download(
@@ -127,11 +137,62 @@ class PdfDownloadService {
       );
       if (!await temporary.exists() || await temporary.length() == 0)
         throw const FileSystemException('Downloaded solution is empty');
-      return await temporary.rename(target.path);
+      await _validatePdf(temporary);
+      await _replaceCachedFile(temporary, target, url);
+      return target;
     } catch (_) {
       if (await temporary.exists()) await temporary.delete();
       rethrow;
     }
+  }
+
+  Future<bool> _matchesSource(File target, String? sourceUrl) async {
+    if (sourceUrl == null || !await target.exists()) return false;
+    final source = File('${target.path}.url');
+    if (!await source.exists()) return false;
+    try {
+      return (await source.readAsString()) == sourceUrl;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  Future<void> _replaceCachedFile(
+    File temporary,
+    File target,
+    String sourceUrl,
+  ) async {
+    if (await target.exists()) await target.delete();
+    final cached = await temporary.rename(target.path);
+    final source = File('${target.path}.url');
+    final sourceTemporary = File('${source.path}.tmp');
+    await sourceTemporary.writeAsString(sourceUrl, flush: true);
+    if (await source.exists()) await source.delete();
+    await sourceTemporary.rename(source.path);
+    if (await cached.length() == 0) {
+      await cached.delete();
+      if (await source.exists()) await source.delete();
+      throw const FileSystemException('Cached PDF is empty');
+    }
+  }
+
+  Future<void> _validatePdf(File file) async {
+    final handle = await file.open();
+    try {
+      final header = await handle.read(1024);
+      for (var offset = 0; offset <= header.length - 5; offset++) {
+        if (header[offset] == 0x25 &&
+            header[offset + 1] == 0x50 &&
+            header[offset + 2] == 0x44 &&
+            header[offset + 3] == 0x46 &&
+            header[offset + 4] == 0x2d) {
+          return;
+        }
+      }
+    } finally {
+      await handle.close();
+    }
+    throw const FileSystemException('Downloaded file is not a PDF');
   }
 
   String _safeId(String id) {
