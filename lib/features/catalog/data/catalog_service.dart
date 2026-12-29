@@ -10,7 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/catalog.dart';
 
 const String catalogUrl =
-    'https://raw.githubusercontent.com/AbderrahmaneSAOUDI/exahub-data/main/catalog.json';
+    'https://api.github.com/repos/AbderrahmaneSAOUDI/exahub-data/contents/catalog.json';
 
 class CatalogService {
   CatalogService({
@@ -40,10 +40,12 @@ class CatalogService {
     late final Catalog catalog;
     try {
       final response = await _dio.get<String>(
-        '$catalogUrl?refresh=${DateTime.now().microsecondsSinceEpoch}',
+        '$catalogUrl?ref=main',
         options: Options(
           responseType: ResponseType.plain,
           headers: const {
+            'Accept': 'application/vnd.github.raw+json',
+            'X-GitHub-Api-Version': '2026-03-10',
             'Cache-Control': 'no-cache, no-store, max-age=0',
             'Pragma': 'no-cache',
           },

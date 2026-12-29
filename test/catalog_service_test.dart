@@ -71,38 +71,44 @@ void main() {
     },
   );
 
-  test('catalog refresh explicitly revalidates the remote response', () async {
-    RequestOptions? captured;
-    final dio = Dio()
-      ..interceptors.add(
-        InterceptorsWrapper(
-          onRequest: (options, handler) {
-            captured = options;
-            handler.resolve(
-              Response<String>(
-                requestOptions: options,
-                statusCode: HttpStatus.ok,
-                data: jsonEncode(const Catalog(faculties: []).toJson()),
-              ),
-            );
-          },
-        ),
+  test(
+    'catalog fetch uses GitHub API raw content with cache revalidation',
+    () async {
+      RequestOptions? captured;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              captured = options;
+              handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: HttpStatus.ok,
+                  data: jsonEncode(const Catalog(faculties: []).toJson()),
+                ),
+              );
+            },
+          ),
+        );
+      final service = CatalogService(
+        dio: dio,
+        downloads: PdfDownloadService(downloadDirectory: directory),
+        cacheDirectory: directory,
       );
-    final service = CatalogService(
-      dio: dio,
-      downloads: PdfDownloadService(downloadDirectory: directory),
-      cacheDirectory: directory,
-    );
 
-    await service.loadCatalog();
+      await service.loadCatalog();
 
-    expect(captured?.uri.queryParameters['refresh'], isNotEmpty);
-    final headers = captured!.headers.map(
-      (key, value) => MapEntry(key.toLowerCase(), value),
-    );
-    expect(headers['cache-control'], 'no-cache, no-store, max-age=0');
-    expect(headers['pragma'], 'no-cache');
-  });
+      expect(captured?.uri.host, 'api.github.com');
+      expect(captured?.uri.queryParameters['ref'], 'main');
+      final headers = captured!.headers.map(
+        (key, value) => MapEntry(key.toLowerCase(), value),
+      );
+      expect(headers['cache-control'], 'no-cache, no-store, max-age=0');
+      expect(headers['pragma'], 'no-cache');
+      expect(headers['accept'], 'application/vnd.github.raw+json');
+      expect(headers['x-github-api-version'], '2026-03-10');
+    },
+  );
 
   test(
     'updates solutions and removes cached files after confirmed deletion',
