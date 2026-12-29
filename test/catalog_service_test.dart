@@ -110,6 +110,28 @@ void main() {
     },
   );
 
+  test('converts GitHub raw exam and solution URLs to Contents API URLs', () {
+    const base =
+        'https://raw.githubusercontent.com/AbderrahmaneSAOUDI/'
+        'exahub-data/main/FST/MI/l1/s1/l1-mi-s1/';
+    const examPath = 'l1-mi-s1-2025-2026-td-exahub-acceptance-20261229-a.pdf';
+    const solutionPath =
+        'l1-mi-s1-2025-2026-td-exahub-acceptance-20261229-a_solution.pdf';
+
+    expect(
+      githubContentsApiUrl('$base$examPath'),
+      'https://api.github.com/repos/AbderrahmaneSAOUDI/exahub-data/contents/'
+      'FST/MI/l1/s1/l1-mi-s1/$examPath?ref=main',
+    );
+    expect(
+      githubContentsApiUrl('$base$solutionPath'),
+      'https://api.github.com/repos/AbderrahmaneSAOUDI/exahub-data/contents/'
+      'FST/MI/l1/s1/l1-mi-s1/$solutionPath?ref=main',
+    );
+    const customUrl = 'https://example.test/custom.pdf';
+    expect(githubContentsApiUrl(customUrl), customUrl);
+  });
+
   test(
     'updates solutions and removes cached files after confirmed deletion',
     () async {

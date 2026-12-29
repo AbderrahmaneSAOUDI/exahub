@@ -11,6 +11,28 @@ import '../models/catalog.dart';
 
 const String catalogUrl =
     'https://api.github.com/repos/AbderrahmaneSAOUDI/exahub-data/contents/catalog.json';
+const Map<String, String> _githubRawHeaders = {
+  'Accept': 'application/vnd.github.raw+json',
+  'X-GitHub-Api-Version': '2026-03-10',
+  'Cache-Control': 'no-cache, no-store, max-age=0',
+  'Pragma': 'no-cache',
+};
+
+String githubContentsApiUrl(String sourceUrl) {
+  final uri = Uri.tryParse(sourceUrl);
+  if (uri == null || uri.host != 'raw.githubusercontent.com') return sourceUrl;
+  final segments = uri.pathSegments;
+  if (segments.length < 4) return sourceUrl;
+  final owner = segments[0];
+  final repository = segments[1];
+  final reference = segments[2];
+  final path = segments.skip(3).join('/');
+  return Uri.https(
+    'api.github.com',
+    '/repos/$owner/$repository/contents/$path',
+    {'ref': reference},
+  ).toString();
+}
 
 class CatalogService {
   CatalogService({
@@ -43,12 +65,7 @@ class CatalogService {
         '$catalogUrl?ref=main',
         options: Options(
           responseType: ResponseType.plain,
-          headers: const {
-            'Accept': 'application/vnd.github.raw+json',
-            'X-GitHub-Api-Version': '2026-03-10',
-            'Cache-Control': 'no-cache, no-store, max-age=0',
-            'Pragma': 'no-cache',
-          },
+          headers: _githubRawHeaders,
         ),
       );
       final body = response.data;
@@ -166,9 +183,11 @@ class PdfDownloadService {
     _ensureMatchesLatestCatalog(item, sourceUrl, solution);
     final target = solution ? await solutionFileFor(item) : await fileFor(item);
     final cached = await _readCachedPdf(target, sourceUrl);
+    final requestUrl = githubContentsApiUrl(sourceUrl);
+    final requestHeaders = requestUrl == sourceUrl ? null : _githubRawHeaders;
     _PdfRemoteRevision? remote;
     try {
-      remote = await _probeRemote(sourceUrl);
+      remote = await _probeRemote(requestUrl, headers: requestHeaders);
     } on PdfNotFoundException {
       await _removeCachedPdf(target);
       rethrow;
@@ -186,10 +205,13 @@ class PdfDownloadService {
       final temporary = File('${target.path}.part');
       try {
         final response = await _dio.download(
-          sourceUrl,
+          requestUrl,
           temporary.path,
           onReceiveProgress: onProgress,
-          options: Options(receiveTimeout: const Duration(minutes: 2)),
+          options: Options(
+            receiveTimeout: const Duration(minutes: 2),
+            headers: requestHeaders,
+          ),
         );
         if (!await temporary.exists() || await temporary.length() == 0) {
           throw const FileSystemException('Downloaded PDF is empty');
@@ -203,11 +225,17 @@ class PdfDownloadService {
             responseEtag != null &&
             responseEtag != expectedRevision!.etag) {
           await temporary.delete();
-          expectedRevision = await _probeRemote(sourceUrl);
+          expectedRevision = await _probeRemote(
+            requestUrl,
+            headers: requestHeaders,
+          );
           continue;
         }
         if (expectedRevision?.etag != null && responseEtag == null) {
-          final afterDownload = await _probeRemote(sourceUrl);
+          final afterDownload = await _probeRemote(
+            requestUrl,
+            headers: requestHeaders,
+          );
           if (afterDownload?.etag != expectedRevision!.etag) {
             await temporary.delete();
             expectedRevision = afterDownload;
@@ -233,11 +261,15 @@ class PdfDownloadService {
     throw StateError('The PDF changed repeatedly while it was downloading.');
   }
 
-  Future<_PdfRemoteRevision?> _probeRemote(String sourceUrl) async {
+  Future<_PdfRemoteRevision?> _probeRemote(
+    String sourceUrl, {
+    Map<String, String>? headers,
+  }) async {
     final response = await _dio.head<void>(
       sourceUrl,
       options: Options(
         receiveTimeout: const Duration(seconds: 10),
+        headers: headers,
         validateStatus: (status) =>
             status == 404 ||
             status == 405 ||
