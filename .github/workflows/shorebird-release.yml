@@ -103,12 +103,16 @@ jobs:
             echo "::error::Invalid pubspec.yaml version '$VERSION'. Expected X.Y.Z+BUILD."
             exit 1
           fi
-          echo "Verifying Shorebird CI auth and existing releases for $APP_ID ($VERSION)..."
+          VERSION_NAME="${VERSION%%+*}"
+          BUILD_NUMBER="${VERSION##*+}"
+          ANDROID_VERSION_CODE=$((2000 + 10#$BUILD_NUMBER))
+          EXPECTED_RELEASE_VERSION="${VERSION_NAME}+${ANDROID_VERSION_CODE}"
+          echo "Verifying Shorebird CI auth and existing releases for $APP_ID (pubspec=$VERSION, android_release=$EXPECTED_RELEASE_VERSION)..."
           RELEASES_JSON="$(shorebird releases list --app-id "$APP_ID" --json | awk '/^\{/{flag=1} flag')"
           echo "Shorebird CI authentication succeeded."
-          EXISTING=$(printf '%s' "$RELEASES_JSON" | jq -r --arg v "$VERSION" '.data.releases // [] | map(select(.version == $v)) | length')
+          EXISTING=$(printf '%s' "$RELEASES_JSON" | jq -r --arg v "$VERSION" --arg ev "$EXPECTED_RELEASE_VERSION" '.data.releases // [] | map(select(.version == $v or .version == $ev)) | length')
           if [ "$EXISTING" != "0" ]; then
-            echo "::error::Release $VERSION already exists in Shorebird app $APP_ID. Bump pubspec.yaml before releasing."
+            echo "::error::Release $VERSION / $EXPECTED_RELEASE_VERSION already exists in Shorebird app $APP_ID. Bump pubspec.yaml before releasing."
             exit 1
           fi
 
@@ -119,6 +123,7 @@ jobs:
 
           echo "app_id=$APP_ID" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "android_release_version=$EXPECTED_RELEASE_VERSION" >> "$GITHUB_OUTPUT"
           echo "package_name=$APP_PKG" >> "$GITHUB_OUTPUT"
           echo "shorebird_version=$SHOREBIRD_VER" >> "$GITHUB_OUTPUT"
           echo "flutter_version=$FLUTTER_VER" >> "$GITHUB_OUTPUT"
@@ -202,6 +207,7 @@ jobs:
             --arg app_id "${{ steps.meta.outputs.app_id }}" \
             --arg package_name "${{ steps.meta.outputs.package_name }}" \
             --arg version "${{ steps.meta.outputs.version }}" \
+            --arg android_release_version "${{ steps.meta.outputs.android_release_version }}" \
             --arg artifact_type "$ARTIFACT_TYPE" \
             --arg dart_define_track "${{ steps.meta.outputs.dart_define_track }}" \
             --arg bytes "$BYTES" \
@@ -209,7 +215,7 @@ jobs:
             --arg shorebird_version "${{ steps.meta.outputs.shorebird_version }}" \
             --arg flutter_version "${{ steps.meta.outputs.flutter_version }}" \
             --arg run_url "$RUN_URL" \
-            '{commit: $commit, app_id: $app_id, package_name: $package_name, version: $version, artifact_type: $artifact_type, dart_define_track: $dart_define_track, bytes: ($bytes | tonumber), sha256: $sha256, shorebird_version: $shorebird_version, flutter_version: $flutter_version, run_url: $run_url}' \
+            '{commit: $commit, app_id: $app_id, package_name: $package_name, version: $version, android_release_version: $android_release_version, artifact_type: $artifact_type, dart_define_track: $dart_define_track, bytes: ($bytes | tonumber), sha256: $sha256, shorebird_version: $shorebird_version, flutter_version: $flutter_version, run_url: $run_url}' \
             > dist-meta/release-metadata.json
 
           {
@@ -217,7 +223,8 @@ jobs:
             echo ""
             echo "| Field | Value |"
             echo "| --- | --- |"
-            echo "| Version | \`${{ steps.meta.outputs.version }}\` |"
+            echo "| Pubspec Version | \`${{ steps.meta.outputs.version }}\` |"
+            echo "| Android Release Version | \`${{ steps.meta.outputs.android_release_version }}\` |"
             echo "| App ID | \`${{ steps.meta.outputs.app_id }}\` |"
             echo "| Package | \`${{ steps.meta.outputs.package_name }}\` |"
             echo "| Commit | \`${{ steps.meta.outputs.commit_sha }}\` |"
