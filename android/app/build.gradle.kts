@@ -29,7 +29,10 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        versionCode = flutter.versionCode
+        // Offset by +2000 to stay monotonically above historical split-per-abi
+        // arm64-v8a APKs (e.g. 0.220.42 -> versionCode 2042) and legacy 1.0.0
+        // armeabi-v7a (1001), preventing INSTALL_FAILED_VERSION_DOWNGRADE.
+        versionCode = 2000 + flutter.versionCode
         versionName = flutter.versionName
     }
 

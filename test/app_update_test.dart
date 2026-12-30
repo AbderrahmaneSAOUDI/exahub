@@ -27,6 +27,8 @@ class _FakeUpdateProvider implements UpdateProvider {
   int readCurrentCalls = 0;
   int readNextCalls = 0;
   String? lastTrack;
+  final List<bool> checkSkipProbes = [];
+  final List<bool> updateSkipProbes = [];
 
   Future<ProviderUpdateStatus> Function(String track)? onCheck;
   Future<void> Function(String track)? onUpdate;
@@ -47,17 +49,25 @@ class _FakeUpdateProvider implements UpdateProvider {
   }
 
   @override
-  Future<ProviderUpdateStatus> checkForUpdate({required String track}) async {
+  Future<ProviderUpdateStatus> checkForUpdate({
+    required String track,
+    bool skipReachabilityProbe = false,
+  }) async {
     checkCalls++;
     lastTrack = track;
+    checkSkipProbes.add(skipReachabilityProbe);
     if (onCheck != null) return onCheck!(track);
     return checkStatus;
   }
 
   @override
-  Future<void> update({required String track}) async {
+  Future<void> update({
+    required String track,
+    bool skipReachabilityProbe = false,
+  }) async {
     updateCalls++;
     lastTrack = track;
+    updateSkipProbes.add(skipReachabilityProbe);
     if (onUpdate != null) return onUpdate!(track);
     nextPatch = (currentPatch ?? 0) + 1;
   }
@@ -66,6 +76,7 @@ class _FakeUpdateProvider implements UpdateProvider {
 class _MemoryMetadataStore implements UpdateMetadataStore {
   PersistedUpdateMetadata data = const PersistedUpdateMetadata();
   int writeCalls = 0;
+  int timestampWriteCalls = 0;
 
   @override
   Future<PersistedUpdateMetadata> read() async => data;
@@ -73,6 +84,7 @@ class _MemoryMetadataStore implements UpdateMetadataStore {
   @override
   Future<void> write({DateTime? lastCheckedAt, String? lastResult}) async {
     writeCalls++;
+    if (lastCheckedAt != null) timestampWriteCalls++;
     data = PersistedUpdateMetadata(
       lastCheckedAt: lastCheckedAt ?? data.lastCheckedAt,
       lastResult: lastResult ?? data.lastResult,
@@ -85,7 +97,7 @@ class _FakeAppInfoProvider implements AppInfoProvider {
 
   @override
   Future<AppInfo> read() async =>
-      const AppInfo(versionName: '0.220.43', versionCode: '43');
+      const AppInfo(versionName: '0.220.52', versionCode: '2052');
 }
 
 AppUpdateController _buildController({
@@ -96,8 +108,13 @@ AppUpdateController _buildController({
   bool autoCheckOnLaunch = false,
   bool autoCheckOnResume = true,
   Duration automaticCooldown = const Duration(hours: 6),
-  Duration checkTimeout = const Duration(seconds: 12),
+  Duration checkTimeout = const Duration(seconds: 25),
   Duration downloadTimeout = const Duration(seconds: 90),
+  List<Duration> autoInProgressRetryDelays = const [
+    Duration(seconds: 4),
+    Duration(seconds: 10),
+    Duration(seconds: 16),
+  ],
 }) => AppUpdateController(
   provider: provider,
   metadataStore: store ?? _MemoryMetadataStore(),
@@ -109,9 +126,52 @@ AppUpdateController _buildController({
   automaticCooldown: automaticCooldown,
   checkTimeout: checkTimeout,
   downloadTimeout: downloadTimeout,
+  autoInProgressRetryDelays: autoInProgressRetryDelays,
 );
 
 void main() {
+  group('Network reachability classification', () {
+    test('classifies offline/DNS socket errors as offline', () {
+      final dns = classifySocketException(
+        const SocketException(
+          'Failed host lookup: api.shorebird.dev',
+          osError: OSError('No address associated with hostname', 7),
+        ),
+      );
+      expect(dns.kind, UpdateFailureKind.offline);
+      expect(dns.message, 'No internet connection.');
+
+      final unreachableNet = classifySocketException(
+        const SocketException('Network is unreachable'),
+      );
+      expect(unreachableNet.kind, UpdateFailureKind.offline);
+    });
+
+    test('classifies refused/blocked TCP port as serverUnreachable', () {
+      final refused = classifySocketException(
+        const SocketException('Connection refused'),
+      );
+      expect(refused.kind, UpdateFailureKind.serverUnreachable);
+      expect(refused.message, 'Could not reach the update server. Try again.');
+    });
+
+    test('probeShorebirdReachability maps timeout cleanly', () async {
+      await expectLater(
+        () => probeShorebirdReachability(
+          connect: (_, _, {timeout}) async =>
+              throw TimeoutException('Timed out'),
+        ),
+        throwsA(
+          isA<UpdateProviderException>().having(
+            (e) => e.kind,
+            'kind',
+            UpdateFailureKind.timeout,
+          ),
+        ),
+      );
+    });
+  });
+
   group('AppUpdateController', () {
     test(
       'reports unavailable gracefully in unsupported debug builds',
@@ -123,8 +183,8 @@ void main() {
         await controller.initialize();
         expect(controller.state.phase, AppUpdatePhase.unavailable);
         expect(controller.state.updaterAvailable, isFalse);
-        expect(controller.state.appInfo.versionName, '0.220.43');
-        expect(controller.state.appInfo.versionCode, '43');
+        expect(controller.state.appInfo.versionName, '0.220.52');
+        expect(controller.state.appInfo.versionCode, '2052');
 
         final afterCheck = await controller.checkForUpdates(manual: true);
         expect(afterCheck.phase, AppUpdatePhase.unavailable);
@@ -172,7 +232,7 @@ void main() {
         expect(result.phase, AppUpdatePhase.upToDate);
         expect(result.lastCheckedAt, now);
         expect(store.data.lastCheckedAt, now);
-        expect(store.writeCalls, 1);
+        expect(store.timestampWriteCalls, 1);
         expect(provider.lastTrack, 'stable');
       },
     );
@@ -202,7 +262,10 @@ void main() {
       },
     );
 
-    test('does not falsely report restartRequired when update() leaves patch unchanged', () async {
+    test('unverified update() does not falsely report success or overwrite lastCheckedAt', () async {
+      final previousCheck = DateTime(2026, 12, 30, 10, 0);
+      final store = _MemoryMetadataStore()
+        ..data = PersistedUpdateMetadata(lastCheckedAt: previousCheck);
       final provider = _FakeUpdateProvider(
         currentPatch: 1,
         nextPatch: 1,
@@ -211,39 +274,53 @@ void main() {
       provider.onUpdate = (_) async {
         // Simulates update() returning without staging a new patch.
       };
-      final controller = _buildController(provider: provider);
+      final controller = _buildController(
+        provider: provider,
+        store: store,
+        now: () => DateTime(2026, 12, 30, 18, 0),
+      );
       addTearDown(controller.dispose);
 
       await controller.initialize();
-      await controller.checkForUpdates(manual: true);
       final afterDownload = await controller.downloadUpdate();
 
       expect(afterDownload.phase, AppUpdatePhase.error);
+      expect(
+        afterDownload.errorMessage,
+        AppUpdateController.unverifiedUpdateMessage,
+      );
       expect(afterDownload.hasPendingPatch, isFalse);
+      expect(afterDownload.lastCheckedAt, previousCheck);
+      expect(store.data.lastCheckedAt, previousCheck);
+      expect(store.timestampWriteCalls, 0);
     });
 
-    test('automatic check and download works on staging track', () async {
-      final provider = _FakeUpdateProvider(
-        currentPatch: null,
-        nextPatch: null,
-        checkStatus: ProviderUpdateStatus.outdated,
-      );
-      final controller = _buildController(
-        provider: provider,
-        track: 'staging',
-        autoCheckOnLaunch: true,
-      );
-      addTearDown(controller.dispose);
+    test(
+      'automatic check and download skips redundant probe on initial download',
+      () async {
+        final provider = _FakeUpdateProvider(
+          currentPatch: null,
+          nextPatch: null,
+          checkStatus: ProviderUpdateStatus.outdated,
+        );
+        final controller = _buildController(
+          provider: provider,
+          track: 'staging',
+          autoCheckOnLaunch: true,
+        );
+        addTearDown(controller.dispose);
 
-      await controller.initialize();
-      await pumpEventQueue();
+        await controller.initialize();
+        await pumpEventQueue();
 
-      expect(provider.lastTrack, 'staging');
-      expect(provider.checkCalls, 1);
-      expect(provider.updateCalls, 1);
-      expect(controller.state.phase, AppUpdatePhase.restartRequired);
-      expect(controller.state.nextPatchNumber, 1);
-    });
+        expect(provider.lastTrack, 'staging');
+        expect(provider.checkCalls, 1);
+        expect(provider.updateCalls, 1);
+        expect(provider.updateSkipProbes, [true]);
+        expect(controller.state.phase, AppUpdatePhase.restartRequired);
+        expect(controller.state.nextPatchNumber, 1);
+      },
+    );
 
     test('single-flight prevents duplicate concurrent checks', () async {
       final gate = Completer<ProviderUpdateStatus>();
@@ -284,10 +361,14 @@ void main() {
       'handles offline, backoff, manual retry, and connectivity restoration',
       () async {
         var clock = DateTime(2026, 12, 30, 12, 0);
+        final store = _MemoryMetadataStore();
         final provider = _FakeUpdateProvider()
-          ..onCheck = (_) async => throw const SocketException('Offline');
+          ..onCheck = (_) async => throw const SocketException(
+            'Failed host lookup: api.shorebird.dev',
+          );
         final controller = _buildController(
           provider: provider,
+          store: store,
           now: () => clock,
         );
         addTearDown(controller.dispose);
@@ -297,6 +378,7 @@ void main() {
         expect(offline.phase, AppUpdatePhase.offline);
         expect(offline.consecutiveFailures, 1);
         expect(offline.nextRetryAt, clock.add(const Duration(minutes: 1)));
+        expect(store.timestampWriteCalls, 0);
 
         // Automatic check inside backoff window is skipped.
         await controller.checkForUpdates(manual: false);
@@ -310,23 +392,52 @@ void main() {
         expect(recovered.phase, AppUpdatePhase.upToDate);
         expect(recovered.consecutiveFailures, 0);
         expect(recovered.nextRetryAt, isNull);
+        expect(store.timestampWriteCalls, 1);
         expect(provider.checkCalls, 2);
       },
     );
 
-    test('handles check timeout cleanly', () async {
-      final provider = _FakeUpdateProvider()
-        ..onCheck = (_) => Completer<ProviderUpdateStatus>().future;
+    test('timeout blocks overlapping native call and ignores stale late completion', () async {
+      final gate = Completer<ProviderUpdateStatus>();
+      final store = _MemoryMetadataStore();
+      final provider = _FakeUpdateProvider()..onCheck = (_) => gate.future;
       final controller = _buildController(
         provider: provider,
-        checkTimeout: const Duration(milliseconds: 20),
+        store: store,
+        checkTimeout: const Duration(milliseconds: 25),
       );
       addTearDown(controller.dispose);
 
       await controller.initialize();
-      final res = await controller.checkForUpdates(manual: true);
-      expect(res.phase, AppUpdatePhase.error);
-      expect(res.errorMessage, 'Update check timed out. Try again.');
+      final timedOut = await controller.checkForUpdates(manual: true);
+      expect(timedOut.phase, AppUpdatePhase.error);
+      expect(timedOut.errorMessage, 'Update check timed out. Try again.');
+      expect(store.timestampWriteCalls, 0);
+
+      // While the underlying native isolate is still running, retry must NOT
+      // spawn a second overlapping call into Shorebird's config lock.
+      final blocked = await controller.checkForUpdates(manual: true);
+      expect(blocked.phase, AppUpdatePhase.error);
+      expect(
+        blocked.errorMessage,
+        AppUpdateController.finishingPreviousOpMessage,
+      );
+      expect(provider.checkCalls, 1);
+
+      // Late completion from the timed-out isolate must NOT overwrite state
+      // or write lastCheckedAt.
+      gate.complete(ProviderUpdateStatus.upToDate);
+      await pumpEventQueue();
+      expect(controller.state.phase, AppUpdatePhase.error);
+      expect(store.timestampWriteCalls, 0);
+
+      // Once the native isolate finished, the next manual check succeeds.
+      provider.onCheck = null;
+      provider.checkStatus = ProviderUpdateStatus.upToDate;
+      final recovered = await controller.checkForUpdates(manual: true);
+      expect(recovered.phase, AppUpdatePhase.upToDate);
+      expect(provider.checkCalls, 2);
+      expect(store.timestampWriteCalls, 1);
     });
 
     test('enforces automatic cooldown across app resume transitions', () async {
@@ -394,10 +505,8 @@ void main() {
         }
         provider.nextPatch = 2;
       };
-      final controller = AppUpdateController(
+      final controller = _buildController(
         provider: provider,
-        metadataStore: _MemoryMetadataStore(),
-        appInfoProvider: const _FakeAppInfoProvider(),
         track: 'staging',
         autoCheckOnLaunch: false,
         autoInProgressRetryDelays: const [Duration.zero, Duration.zero],
@@ -408,18 +517,45 @@ void main() {
       final result = await controller.runAutomaticCheckAndDownload();
 
       expect(attempts, 2);
+      expect(provider.updateSkipProbes, [true, false]);
       expect(result.phase, AppUpdatePhase.restartRequired);
       expect(result.nextPatchNumber, 2);
       expect(result.hasPendingPatch, isTrue);
     });
 
-    test('ShorebirdUpdateProvider surfaces offline SocketException before native call', () async {
+    test('manual check cancels pending automatic retry loop', () async {
+      var attempts = 0;
+      final provider = _FakeUpdateProvider(
+        currentPatch: null,
+        nextPatch: null,
+        checkStatus: ProviderUpdateStatus.outdated,
+      );
+      provider.onUpdate = (_) async {
+        attempts++;
+      };
+      final controller = _buildController(
+        provider: provider,
+        track: 'staging',
+        autoInProgressRetryDelays: const [Duration(milliseconds: 40)],
+      );
+      addTearDown(controller.dispose);
+
+      await controller.initialize();
+      final autoFuture = controller.runAutomaticCheckAndDownload();
+      await pumpEventQueue();
+      expect(attempts, 1);
+
+      provider.checkStatus = ProviderUpdateStatus.upToDate;
+      await controller.checkForUpdates(manual: true);
+      await autoFuture;
+      expect(attempts, 1);
+    });
+
+    test('ShorebirdUpdateProvider degrades gracefully in unsupported desktop test env', () async {
       final provider = ShorebirdUpdateProvider(
         verifyReachability: () async =>
             throw const SocketException('No route to host'),
       );
-      // Only throws when updater is available; verify fallback behavior in
-      // unsupported desktop test env without crashing.
       expect(provider.isAvailable, isFalse);
       final status = await provider.checkForUpdate(track: 'staging');
       expect(status, ProviderUpdateStatus.unavailable);
@@ -470,8 +606,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('App updates'), findsOneWidget);
-        expect(find.text('0.220.43'), findsOneWidget);
-        expect(find.text('43'), findsOneWidget);
+        expect(find.text('0.220.52'), findsOneWidget);
+        expect(find.text('2052'), findsOneWidget);
         expect(find.text('Patch 2'), findsOneWidget);
         expect(find.text('stable'), findsOneWidget);
         expect(find.text('Check for updates'), findsOneWidget);

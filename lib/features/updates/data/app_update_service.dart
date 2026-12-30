@@ -8,7 +8,7 @@ import 'package:shorebird_code_push/shorebird_code_push.dart';
 /// Build-time configuration for Shorebird OTA updates.
 abstract final class UpdateTrackConfig {
   /// Defaults to `stable`. May be overridden only at build time via
-  /// `--dart-define=SHOREBIRD_TRACK=staging` for controlled QA verification.
+  /// `--dart-define=SHOREBIRD_TRACK=staging` for isolated QA builds.
   static const String configuredTrack = String.fromEnvironment(
     'SHOREBIRD_TRACK',
     defaultValue: 'stable',
@@ -86,6 +86,7 @@ enum ProviderUpdateStatus { upToDate, outdated, restartRequired, unavailable }
 /// Categorized failures produced by [UpdateProvider] operations.
 enum UpdateFailureKind {
   offline,
+  serverUnreachable,
   timeout,
   downloadFailed,
   installFailed,
@@ -104,6 +105,60 @@ class UpdateProviderException implements Exception {
   String toString() => 'UpdateProviderException($kind): $message';
 }
 
+/// Classifies a [SocketException] from DNS/TCP reachability probes or updater calls.
+UpdateProviderException classifySocketException(SocketException error) {
+  final lower = error.message.toLowerCase();
+  final osLower = (error.osError?.message ?? '').toLowerCase();
+  final combined = '$lower $osLower';
+  final looksOfflineOrDns =
+      combined.contains('failed host lookup') ||
+      combined.contains('no address associated') ||
+      combined.contains('name or service not known') ||
+      combined.contains('eai_nodata') ||
+      combined.contains('network is unreachable') ||
+      combined.contains('network unreachable') ||
+      combined.contains('software caused connection abort');
+  if (looksOfflineOrDns) {
+    return const UpdateProviderException(
+      kind: UpdateFailureKind.offline,
+      message: 'No internet connection.',
+    );
+  }
+  return const UpdateProviderException(
+    kind: UpdateFailureKind.serverUnreachable,
+    message: 'Could not reach the update server. Try again.',
+  );
+}
+
+/// Lightweight TCP connect probe against `api.shorebird.dev:443`.
+///
+/// Real-device testing on `shorebird_code_push: 2.0.7` (latest on pub.dev)
+/// showed that when the device is offline, the native Rust updater logs
+/// `UnknownHostException` but returns `UpdateStatus.upToDate` instead of
+/// throwing. Probing TCP port 443 directly catches offline, DNS failures, and
+/// blocked/unreachable update servers without external services or extra deps.
+/// Note: TLS/HTTP/captive-portal errors occurring after TCP connect remain
+/// masked by `shorebird_code_push: 2.0.7` inside `checkForDownloadableUpdate()`.
+Future<void> probeShorebirdReachability({
+  String host = 'api.shorebird.dev',
+  int port = 443,
+  Duration timeout = const Duration(seconds: 6),
+  Future<Socket> Function(String host, int port, {Duration? timeout})? connect,
+}) async {
+  final dial = connect ?? Socket.connect;
+  try {
+    final socket = await dial(host, port, timeout: timeout);
+    socket.destroy();
+  } on SocketException catch (error) {
+    throw classifySocketException(error);
+  } on TimeoutException {
+    throw const UpdateProviderException(
+      kind: UpdateFailureKind.timeout,
+      message: 'Update check timed out. Try again.',
+    );
+  }
+}
+
 /// Mockable boundary around the official Shorebird updater SDK.
 abstract class UpdateProvider {
   bool get isAvailable;
@@ -112,9 +167,15 @@ abstract class UpdateProvider {
 
   Future<int?> readNextPatchNumber();
 
-  Future<ProviderUpdateStatus> checkForUpdate({required String track});
+  Future<ProviderUpdateStatus> checkForUpdate({
+    required String track,
+    bool skipReachabilityProbe = false,
+  });
 
-  Future<void> update({required String track});
+  Future<void> update({
+    required String track,
+    bool skipReachabilityProbe = false,
+  });
 }
 
 /// Production [UpdateProvider] backed by `package:shorebird_code_push`.
@@ -122,22 +183,18 @@ class ShorebirdUpdateProvider implements UpdateProvider {
   ShorebirdUpdateProvider({
     ShorebirdUpdater? updater,
     Future<void> Function()? verifyReachability,
+    DateTime Function()? now,
+    this.reachabilityCacheWindow = const Duration(seconds: 15),
   }) : _updater = updater ?? ShorebirdUpdater(),
-       _verifyReachability = verifyReachability ?? _defaultVerifyReachability;
+       _verifyReachability = verifyReachability ?? probeShorebirdReachability,
+       _now = now ?? DateTime.now;
 
   final ShorebirdUpdater _updater;
   final Future<void> Function() _verifyReachability;
+  final DateTime Function() _now;
+  final Duration reachabilityCacheWindow;
 
-  /// Lightweight DNS check before invoking Shorebird's C API.
-  ///
-  /// Real-device testing on `shorebird_code_push: 2.0.7` showed that when the
-  /// device is offline, the native updater logs `UnknownHostException` but
-  /// returns `UpdateStatus.upToDate` instead of throwing. Probing DNS first
-  /// surfaces an honest offline state without adding packages or permissions.
-  static Future<void> _defaultVerifyReachability() async {
-    await InternetAddress.lookup('api.shorebird.dev')
-        .timeout(const Duration(seconds: 4));
-  }
+  DateTime? _lastReachableAt;
 
   @override
   bool get isAvailable {
@@ -156,6 +213,30 @@ class ShorebirdUpdateProvider implements UpdateProvider {
       'staging' => UpdateTrack.staging,
       _ => UpdateTrack(normalized),
     };
+  }
+
+  Future<void> _ensureReachable({required bool skipProbe}) async {
+    if (skipProbe) return;
+    final cached = _lastReachableAt;
+    if (cached != null && _now().difference(cached) < reachabilityCacheWindow) {
+      return;
+    }
+    try {
+      await _verifyReachability();
+      _lastReachableAt = _now();
+    } on UpdateProviderException {
+      _lastReachableAt = null;
+      rethrow;
+    } on SocketException catch (error) {
+      _lastReachableAt = null;
+      throw classifySocketException(error);
+    } on TimeoutException {
+      _lastReachableAt = null;
+      throw const UpdateProviderException(
+        kind: UpdateFailureKind.timeout,
+        message: 'Update check timed out. Try again.',
+      );
+    }
   }
 
   @override
@@ -185,10 +266,13 @@ class ShorebirdUpdateProvider implements UpdateProvider {
   }
 
   @override
-  Future<ProviderUpdateStatus> checkForUpdate({required String track}) async {
+  Future<ProviderUpdateStatus> checkForUpdate({
+    required String track,
+    bool skipReachabilityProbe = false,
+  }) async {
     if (!isAvailable) return ProviderUpdateStatus.unavailable;
     try {
-      await _verifyReachability();
+      await _ensureReachable(skipProbe: skipReachabilityProbe);
       final status = await _updater.checkForUpdate(track: _toTrack(track));
       return switch (status) {
         UpdateStatus.upToDate => ProviderUpdateStatus.upToDate,
@@ -196,12 +280,13 @@ class ShorebirdUpdateProvider implements UpdateProvider {
         UpdateStatus.restartRequired => ProviderUpdateStatus.restartRequired,
         UpdateStatus.unavailable => ProviderUpdateStatus.unavailable,
       };
-    } on SocketException {
-      throw const UpdateProviderException(
-        kind: UpdateFailureKind.offline,
-        message: 'No internet connection.',
-      );
+    } on UpdateProviderException {
+      rethrow;
+    } on SocketException catch (error) {
+      _lastReachableAt = null;
+      throw classifySocketException(error);
     } on TimeoutException {
+      _lastReachableAt = null;
       throw const UpdateProviderException(
         kind: UpdateFailureKind.timeout,
         message: 'Update check timed out. Try again.',
@@ -217,7 +302,10 @@ class ShorebirdUpdateProvider implements UpdateProvider {
   }
 
   @override
-  Future<void> update({required String track}) async {
+  Future<void> update({
+    required String track,
+    bool skipReachabilityProbe = false,
+  }) async {
     if (!isAvailable) {
       throw const UpdateProviderException(
         kind: UpdateFailureKind.unknown,
@@ -225,14 +313,15 @@ class ShorebirdUpdateProvider implements UpdateProvider {
       );
     }
     try {
-      await _verifyReachability();
+      await _ensureReachable(skipProbe: skipReachabilityProbe);
       await _updater.update(track: _toTrack(track));
-    } on SocketException {
-      throw const UpdateProviderException(
-        kind: UpdateFailureKind.offline,
-        message: 'No internet connection.',
-      );
+    } on UpdateProviderException {
+      rethrow;
+    } on SocketException catch (error) {
+      _lastReachableAt = null;
+      throw classifySocketException(error);
     } on TimeoutException {
+      _lastReachableAt = null;
       throw const UpdateProviderException(
         kind: UpdateFailureKind.timeout,
         message: 'Update download timed out. Try again.',
@@ -252,14 +341,24 @@ class ShorebirdUpdateProvider implements UpdateProvider {
     final looksOffline =
         lower.contains('failed host lookup') ||
         lower.contains('network is unreachable') ||
-        lower.contains('connection refused') ||
-        lower.contains('connection reset') ||
         lower.contains('no address associated') ||
         lower.contains('dns');
     if (looksOffline) {
+      _lastReachableAt = null;
       return const UpdateProviderException(
         kind: UpdateFailureKind.offline,
         message: 'No internet connection.',
+      );
+    }
+    final looksUnreachable =
+        lower.contains('connection refused') ||
+        lower.contains('connection reset') ||
+        lower.contains('no route to host');
+    if (looksUnreachable) {
+      _lastReachableAt = null;
+      return const UpdateProviderException(
+        kind: UpdateFailureKind.serverUnreachable,
+        message: 'Could not reach the update server. Try again.',
       );
     }
     return switch (error.reason) {

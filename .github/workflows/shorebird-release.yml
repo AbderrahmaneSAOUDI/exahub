@@ -79,7 +79,7 @@ jobs:
           [ "$missing" -eq 0 ]
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -99,6 +99,10 @@ jobs:
           set -euo pipefail
           APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
           VERSION=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | tr -d '\r')
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
+            echo "::error::Invalid pubspec.yaml version '$VERSION'. Expected X.Y.Z+BUILD."
+            exit 1
+          fi
           echo "Verifying Shorebird CI auth and existing releases for $APP_ID ($VERSION)..."
           RELEASES_JSON="$(shorebird releases list --app-id "$APP_ID" --json | awk '/^\{/{flag=1} flag')"
           echo "Shorebird CI authentication succeeded."

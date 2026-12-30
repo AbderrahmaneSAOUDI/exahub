@@ -53,13 +53,18 @@ jobs:
     timeout-minutes: 35
 
     steps:
-      - name: Guard against accidental stable publication
+      - name: Guard against accidental stable publication & validate inputs
         env:
           TARGET_TRACK: ${{ inputs.track }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
           set -euo pipefail
-          if [ "$TARGET_TRACK" = "stable" ]; then
-            echo "::error::Stable publication is forbidden in this workflow. Use shorebird-promote.yml after device verification."
+          if [ "$TARGET_TRACK" != "staging" ] && [ "$TARGET_TRACK" != "beta" ]; then
+            echo "::error::Only 'staging' or 'beta' is permitted in this workflow. Use shorebird-promote.yml after verification."
+            exit 1
+          fi
+          if ! [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
+            echo "::error::Invalid release_version '$RELEASE_VERSION'. Expected X.Y.Z+BUILD."
             exit 1
           fi
 
@@ -79,7 +84,7 @@ jobs:
           fi
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'

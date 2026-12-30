@@ -140,14 +140,13 @@ class AppUpdateState {
 /// Centralized, single-flight controller for ExaHub OTA updates.
 ///
 /// Works alongside Shorebird's native `auto_update: true` engine without
-/// competing for duplicate downloads:
-/// - On `stable`, native startup auto-update handles launch downloads and
-///   server-side rollback discovery even if Dart fails before rendering.
-///   This controller reads local patch state on launch (zero network bytes)
-///   and supports explicit manual checks plus cooldown-guarded resume checks.
-/// - On non-`stable` tracks (for example a QA build compiled with
-///   `--dart-define=SHOREBIRD_TRACK=staging`), automatic checks run
-///   non-blockingly against that configured track.
+/// competing for duplicate downloads or overlapping FFI isolates:
+/// - Tracks any timed-out underlying native isolate (`_inFlightNativeOp`) so a
+///   subsequent retry cannot spawn a second concurrent call into Shorebird's
+///   Rust config lock.
+/// - Guards async emissions and persistence with an operation token so late
+///   completions after timeout or disposal never overwrite newer state.
+/// - Only persists `lastCheckedAt` after verified successful checks/downloads.
 class AppUpdateController extends ChangeNotifier {
   AppUpdateController({
     UpdateProvider? provider,
@@ -159,7 +158,7 @@ class AppUpdateController extends ChangeNotifier {
     bool? autoCheckOnLaunch,
     this.autoCheckOnResume = true,
     this.automaticCooldown = const Duration(hours: 6),
-    this.checkTimeout = const Duration(seconds: 12),
+    this.checkTimeout = const Duration(seconds: 25),
     this.downloadTimeout = const Duration(seconds: 90),
     this.backoffSchedule = const [
       Duration(minutes: 1),
@@ -200,6 +199,8 @@ class AppUpdateController extends ChangeNotifier {
 
   static const String unverifiedUpdateMessage =
       'Update could not be verified. Try again.';
+  static const String finishingPreviousOpMessage =
+      'Previous update check is still finishing. Try again in a moment.';
 
   final UpdateProvider _provider;
   final UpdateMetadataStore _metadataStore;
@@ -221,6 +222,14 @@ class AppUpdateController extends ChangeNotifier {
   Future<void>? _inFlightInit;
   Future<AppUpdateState>? _inFlightCheck;
   Future<AppUpdateState>? _inFlightDownload;
+  Future<AppUpdateState>? _inFlightAutoFlow;
+
+  /// Underlying native Shorebird FFI call, kept even if the Dart timeout fired,
+  /// to prevent overlapping native isolate calls into Shorebird's config lock.
+  Future<void>? _inFlightNativeOp;
+
+  int _operationToken = 0;
+  int _manualOverrideGeneration = 0;
   bool _disposed = false;
   bool _initialized = false;
 
@@ -298,11 +307,13 @@ class AppUpdateController extends ChangeNotifier {
   Future<void> refreshLocalPatchState() async {
     if (_disposed || !_provider.isAvailable) return;
     if (_state.phase == AppUpdatePhase.checking ||
-        _state.phase == AppUpdatePhase.downloading) {
+        _state.phase == AppUpdatePhase.downloading ||
+        _inFlightNativeOp != null) {
       return;
     }
     final current = await _provider.readCurrentPatchNumber();
     final next = await _provider.readNextPatchNumber();
+    if (_disposed) return;
     final pending = next != null && next != current;
 
     final nextPhase = pending
@@ -331,6 +342,7 @@ class AppUpdateController extends ChangeNotifier {
     await refreshLocalPatchState();
     if (!autoCheckOnResume || !_state.updaterAvailable) return;
     if (_state.hasPendingPatch || _state.isBusy) return;
+    if (_inFlightNativeOp != null || _inFlightAutoFlow != null) return;
     if (!_canRunAutomaticCheck()) return;
     await runAutomaticCheckAndDownload();
   }
@@ -338,9 +350,10 @@ class AppUpdateController extends ChangeNotifier {
   /// Checks for an update against the configured track.
   ///
   /// When [manual] is `false`, cooldown and exponential backoff apply.
-  /// Concurrent calls always coalesce onto a single in-flight request.
+  /// Concurrent calls coalesce onto a single in-flight request.
   Future<AppUpdateState> checkForUpdates({bool manual = false}) {
     if (_disposed) return Future.value(_state);
+    if (manual) _manualOverrideGeneration++;
     final activeDownload = _inFlightDownload;
     if (activeDownload != null) return activeDownload;
     final activeCheck = _inFlightCheck;
@@ -361,21 +374,33 @@ class AppUpdateController extends ChangeNotifier {
       return Future.value(_state);
     }
 
+    if (_inFlightNativeOp != null) {
+      _emit(
+        _state.copyWith(
+          phase: AppUpdatePhase.error,
+          errorMessage: finishingPreviousOpMessage,
+        ),
+      );
+      return Future.value(_state);
+    }
+
     if (!manual && !_canRunAutomaticCheck()) {
       return Future.value(_state);
     }
 
-    final task = _performCheck(manual: manual);
+    final token = ++_operationToken;
+    final task = _performCheck(token: token);
     _inFlightCheck = task;
     return task;
   }
 
-  Future<AppUpdateState> _performCheck({required bool manual}) async {
+  Future<AppUpdateState> _performCheck({required int token}) async {
     try {
       // Re-read local patch state before touching the network so a patch
       // already downloaded by native auto-update never triggers redundant work.
       final preCurrent = await _provider.readCurrentPatchNumber();
       final preNext = await _provider.readNextPatchNumber();
+      if (_isStale(token)) return _state;
       if (preNext != null && preNext != preCurrent) {
         _emit(
           _state.copyWith(
@@ -401,12 +426,14 @@ class AppUpdateController extends ChangeNotifier {
         ),
       );
 
-      final status = await _provider
-          .checkForUpdate(track: _track)
-          .timeout(checkTimeout);
+      final nativeFuture = _provider.checkForUpdate(track: _track);
+      final trackedNative = _trackNativeOp(nativeFuture);
+      final status = await trackedNative.timeout(checkTimeout);
+      if (_isStale(token)) return _state;
 
       final current = await _provider.readCurrentPatchNumber();
       final next = await _provider.readNextPatchNumber();
+      if (_isStale(token)) return _state;
       final checkedAt = _now();
       final pending = next != null && next != current;
 
@@ -427,10 +454,16 @@ class AppUpdateController extends ChangeNotifier {
         _ => null,
       };
 
+      // Persist `lastCheckedAt` ONLY on verified successful outcomes.
+      final shouldPersistTimestamp =
+          nextPhase == AppUpdatePhase.upToDate ||
+          nextPhase == AppUpdatePhase.available ||
+          nextPhase == AppUpdatePhase.restartRequired;
       await _metadataStore.write(
-        lastCheckedAt: checkedAt,
+        lastCheckedAt: shouldPersistTimestamp ? checkedAt : null,
         lastResult: resultText,
       );
+      if (_isStale(token)) return _state;
 
       _emit(
         _state.copyWith(
@@ -438,7 +471,9 @@ class AppUpdateController extends ChangeNotifier {
           updaterAvailable: nextPhase != AppUpdatePhase.unavailable,
           currentPatchNumber: current,
           nextPatchNumber: next,
-          lastCheckedAt: checkedAt,
+          lastCheckedAt: shouldPersistTimestamp
+              ? checkedAt
+              : _state.lastCheckedAt,
           lastResultMessage: resultText,
           errorMessage: null,
           consecutiveFailures: 0,
@@ -447,21 +482,36 @@ class AppUpdateController extends ChangeNotifier {
       );
       return _state;
     } on UpdateProviderException catch (error) {
-      return _handleFailure(error.kind, error.message);
-    } on SocketException {
+      if (_isStale(token)) return _state;
       return _handleFailure(
-        UpdateFailureKind.offline,
-        'No internet connection.',
+        token: token,
+        kind: error.kind,
+        message: error.message,
+      );
+    } on SocketException catch (error) {
+      if (_isStale(token)) return _state;
+      final classified = classifySocketException(error);
+      return _handleFailure(
+        token: token,
+        kind: classified.kind,
+        message: classified.message,
       );
     } on TimeoutException {
+      if (_isStale(token)) return _state;
+      // Invalidate token so a late completion from the underlying isolate
+      // cannot overwrite the timeout state or timestamp.
+      if (token == _operationToken) _operationToken++;
       return _handleFailure(
-        UpdateFailureKind.timeout,
-        'Update check timed out. Try again.',
+        token: _operationToken,
+        kind: UpdateFailureKind.timeout,
+        message: 'Update check timed out. Try again.',
       );
     } on Object {
+      if (_isStale(token)) return _state;
       return _handleFailure(
-        UpdateFailureKind.unknown,
-        'Unable to check for updates. Try again.',
+        token: token,
+        kind: UpdateFailureKind.unknown,
+        message: 'Unable to check for updates. Try again.',
       );
     } finally {
       _inFlightCheck = null;
@@ -472,8 +522,12 @@ class AppUpdateController extends ChangeNotifier {
   ///
   /// Always re-reads `current` and `next` patch numbers afterwards rather than
   /// assuming completion equals an installed update.
-  Future<AppUpdateState> downloadUpdate() {
+  Future<AppUpdateState> downloadUpdate({
+    bool skipReachabilityProbe = false,
+    bool manual = true,
+  }) {
     if (_disposed) return Future.value(_state);
+    if (manual) _manualOverrideGeneration++;
     final activeDownload = _inFlightDownload;
     if (activeDownload != null) return activeDownload;
     final activeCheck = _inFlightCheck;
@@ -481,7 +535,7 @@ class AppUpdateController extends ChangeNotifier {
       return activeCheck.then((_) {
         if (_state.phase == AppUpdatePhase.available &&
             !_state.hasPendingPatch) {
-          return downloadUpdate();
+          return downloadUpdate(skipReachabilityProbe: true, manual: manual);
         }
         return _state;
       });
@@ -498,15 +552,33 @@ class AppUpdateController extends ChangeNotifier {
       return Future.value(_state);
     }
 
-    final task = _performDownload();
+    if (_inFlightNativeOp != null) {
+      _emit(
+        _state.copyWith(
+          phase: AppUpdatePhase.error,
+          errorMessage: finishingPreviousOpMessage,
+        ),
+      );
+      return Future.value(_state);
+    }
+
+    final token = ++_operationToken;
+    final task = _performDownload(
+      token: token,
+      skipReachabilityProbe: skipReachabilityProbe,
+    );
     _inFlightDownload = task;
     return task;
   }
 
-  Future<AppUpdateState> _performDownload() async {
+  Future<AppUpdateState> _performDownload({
+    required int token,
+    required bool skipReachabilityProbe,
+  }) async {
     try {
       final preCurrent = await _provider.readCurrentPatchNumber();
       final preNext = await _provider.readNextPatchNumber();
+      if (_isStale(token)) return _state;
       if (preNext != null && preNext != preCurrent) {
         _emit(
           _state.copyWith(
@@ -532,10 +604,16 @@ class AppUpdateController extends ChangeNotifier {
         ),
       );
 
-      await _provider.update(track: _track).timeout(downloadTimeout);
+      final nativeFuture = _provider.update(
+        track: _track,
+        skipReachabilityProbe: skipReachabilityProbe,
+      );
+      await _trackNativeOp(nativeFuture).timeout(downloadTimeout);
+      if (_isStale(token)) return _state;
 
       final current = await _provider.readCurrentPatchNumber();
       final next = await _provider.readNextPatchNumber();
+      if (_isStale(token)) return _state;
       final pending = next != null && next != current;
       final checkedAt = _now();
 
@@ -545,6 +623,7 @@ class AppUpdateController extends ChangeNotifier {
           lastCheckedAt: checkedAt,
           lastResult: message,
         );
+        if (_isStale(token)) return _state;
         _emit(
           _state.copyWith(
             phase: AppUpdatePhase.restartRequired,
@@ -559,10 +638,14 @@ class AppUpdateController extends ChangeNotifier {
           ),
         );
       } else {
-        // Re-read status honestly if update() returned without staging a new patch.
-        final status = await _provider
-            .checkForUpdate(track: _track)
-            .timeout(checkTimeout);
+        // Re-read status honestly if update() returned without staging a patch
+        // (for example SHOREBIRD_UPDATE_IN_PROGRESS on launch).
+        final verifyFuture = _provider.checkForUpdate(
+          track: _track,
+          skipReachabilityProbe: true,
+        );
+        final status = await _trackNativeOp(verifyFuture).timeout(checkTimeout);
+        if (_isStale(token)) return _state;
         final resolvedPhase = switch (status) {
           ProviderUpdateStatus.restartRequired =>
             AppUpdatePhase.restartRequired,
@@ -578,17 +661,24 @@ class AppUpdateController extends ChangeNotifier {
             'Updates are unavailable in this build.',
           _ => unverifiedUpdateMessage,
         };
+        // NEVER overwrite `lastCheckedAt` when the update failed verification.
+        final shouldPersistTimestamp =
+            resolvedPhase == AppUpdatePhase.restartRequired ||
+            resolvedPhase == AppUpdatePhase.upToDate;
         await _metadataStore.write(
-          lastCheckedAt: checkedAt,
+          lastCheckedAt: shouldPersistTimestamp ? checkedAt : null,
           lastResult: message,
         );
+        if (_isStale(token)) return _state;
         _emit(
           _state.copyWith(
             phase: resolvedPhase,
             updaterAvailable: resolvedPhase != AppUpdatePhase.unavailable,
             currentPatchNumber: current,
             nextPatchNumber: next,
-            lastCheckedAt: checkedAt,
+            lastCheckedAt: shouldPersistTimestamp
+                ? checkedAt
+                : _state.lastCheckedAt,
             lastResultMessage: message,
             errorMessage: resolvedPhase == AppUpdatePhase.error
                 ? message
@@ -604,6 +694,7 @@ class AppUpdateController extends ChangeNotifier {
       }
       return _state;
     } on UpdateProviderException catch (error) {
+      if (_isStale(token)) return _state;
       if (error.kind == UpdateFailureKind.noUpdate) {
         final checkedAt = _now();
         const message = "You're up to date.";
@@ -611,6 +702,7 @@ class AppUpdateController extends ChangeNotifier {
           lastCheckedAt: checkedAt,
           lastResult: message,
         );
+        if (_isStale(token)) return _state;
         _emit(
           _state.copyWith(
             phase: AppUpdatePhase.upToDate,
@@ -623,21 +715,33 @@ class AppUpdateController extends ChangeNotifier {
         );
         return _state;
       }
-      return _handleFailure(error.kind, error.message);
-    } on SocketException {
       return _handleFailure(
-        UpdateFailureKind.offline,
-        'No internet connection.',
+        token: token,
+        kind: error.kind,
+        message: error.message,
+      );
+    } on SocketException catch (error) {
+      if (_isStale(token)) return _state;
+      final classified = classifySocketException(error);
+      return _handleFailure(
+        token: token,
+        kind: classified.kind,
+        message: classified.message,
       );
     } on TimeoutException {
+      if (_isStale(token)) return _state;
+      if (token == _operationToken) _operationToken++;
       return _handleFailure(
-        UpdateFailureKind.timeout,
-        'Update download timed out. Try again.',
+        token: _operationToken,
+        kind: UpdateFailureKind.timeout,
+        message: 'Update download timed out. Try again.',
       );
     } on Object {
+      if (_isStale(token)) return _state;
       return _handleFailure(
-        UpdateFailureKind.downloadFailed,
-        'Could not download the update. Try again.',
+        token: token,
+        kind: UpdateFailureKind.downloadFailed,
+        message: 'Could not download the update. Try again.',
       );
     } finally {
       _inFlightDownload = null;
@@ -648,28 +752,78 @@ class AppUpdateController extends ChangeNotifier {
   ///
   /// When native `auto_update: true` is still running on launch, Shorebird's
   /// `update()` returns `SHOREBIRD_UPDATE_IN_PROGRESS` silently without
-  /// staging a patch. Bound-retry a few times so automatic staging updates
-  /// complete reliably without requiring manual intervention.
-  Future<AppUpdateState> runAutomaticCheckAndDownload() async {
-    final checked = await checkForUpdates(manual: false);
-    if (_disposed) return checked;
-    if (checked.phase != AppUpdatePhase.available || checked.hasPendingPatch) {
-      return checked;
-    }
-    var result = await downloadUpdate();
-    for (final delay in autoInProgressRetryDelays) {
-      if (_disposed ||
-          result.hasPendingPatch ||
-          result.phase != AppUpdatePhase.error ||
-          result.errorMessage != unverifiedUpdateMessage) {
-        break;
-      }
-      await Future<void>.delayed(delay);
-      if (_disposed || _state.hasPendingPatch) break;
-      result = await downloadUpdate();
-    }
-    return result;
+  /// staging a patch. Bound-retry a few times (skipping redundant reachability
+  /// probes) so automatic staging updates complete without manual intervention.
+  Future<AppUpdateState> runAutomaticCheckAndDownload() {
+    if (_disposed) return Future.value(_state);
+    final activeFlow = _inFlightAutoFlow;
+    if (activeFlow != null) return activeFlow;
+    final startManualGen = _manualOverrideGeneration;
+    final flow = _executeAutoFlow(startManualGen);
+    _inFlightAutoFlow = flow;
+    return flow;
   }
+
+  Future<AppUpdateState> _executeAutoFlow(int startManualGen) async {
+    try {
+      final checked = await checkForUpdates(manual: false);
+      if (_disposed || _manualOverrideGeneration != startManualGen) {
+        return _state;
+      }
+      if (checked.phase != AppUpdatePhase.available ||
+          checked.hasPendingPatch) {
+        return checked;
+      }
+      var result = await downloadUpdate(
+        skipReachabilityProbe: true,
+        manual: false,
+      );
+      for (final delay in autoInProgressRetryDelays) {
+        if (_disposed ||
+            _manualOverrideGeneration != startManualGen ||
+            result.hasPendingPatch ||
+            result.phase != AppUpdatePhase.error ||
+            result.errorMessage != unverifiedUpdateMessage) {
+          break;
+        }
+        await Future<void>.delayed(delay);
+        if (_disposed ||
+            _manualOverrideGeneration != startManualGen ||
+            _state.hasPendingPatch ||
+            _inFlightNativeOp != null) {
+          break;
+        }
+        result = await downloadUpdate(
+          skipReachabilityProbe: false,
+          manual: false,
+        );
+      }
+      return result;
+    } finally {
+      _inFlightAutoFlow = null;
+    }
+  }
+
+  Future<T> _trackNativeOp<T>(Future<T> future) {
+    final completer = Completer<void>();
+    _inFlightNativeOp = completer.future;
+    void finish() {
+      if (identical(_inFlightNativeOp, completer.future)) {
+        _inFlightNativeOp = null;
+      }
+      if (!completer.isCompleted) completer.complete();
+    }
+
+    unawaited(
+      future.then<void>(
+        (_) => finish(),
+        onError: (Object _, StackTrace _) => finish(),
+      ),
+    );
+    return future;
+  }
+
+  bool _isStale(int token) => _disposed || token != _operationToken;
 
   bool _canRunAutomaticCheck() {
     if (_state.hasPendingPatch) return false;
@@ -695,16 +849,19 @@ class AppUpdateController extends ChangeNotifier {
     return _now().add(_computeBackoff(failures));
   }
 
-  Future<AppUpdateState> _handleFailure(
-    UpdateFailureKind kind,
-    String message,
-  ) async {
+  Future<AppUpdateState> _handleFailure({
+    required int token,
+    required UpdateFailureKind kind,
+    required String message,
+  }) async {
     final failures = _state.consecutiveFailures + 1;
     final nextRetry = _now().add(_computeBackoff(failures));
     final phase = kind == UpdateFailureKind.offline
         ? AppUpdatePhase.offline
         : AppUpdatePhase.error;
+    // Never overwrite `lastCheckedAt` on failed operations.
     await _metadataStore.write(lastResult: message);
+    if (_isStale(token)) return _state;
     _emit(
       _state.copyWith(
         phase: phase,
@@ -727,6 +884,7 @@ class AppUpdateController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _operationToken++;
     super.dispose();
   }
 }

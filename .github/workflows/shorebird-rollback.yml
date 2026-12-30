@@ -32,13 +32,23 @@ jobs:
     environment: production-promote
 
     steps:
-      - name: Validate confirmation gate
+      - name: Validate confirmation gate & inputs
         env:
           CONFIRM_ROLLBACK: ${{ inputs.confirm_rollback }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          PATCH_NUMBER: ${{ inputs.patch_number }}
         run: |
           set -euo pipefail
           if [ "$CONFIRM_ROLLBACK" != "true" ]; then
             echo "::error::confirm_rollback must be true to roll back a patch."
+            exit 1
+          fi
+          if ! [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
+            echo "::error::Invalid release_version '$RELEASE_VERSION'. Expected X.Y.Z+BUILD."
+            exit 1
+          fi
+          if ! [[ "$PATCH_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid patch_number '$PATCH_NUMBER'. Expected positive integer."
             exit 1
           fi
 
