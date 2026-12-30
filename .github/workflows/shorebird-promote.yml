@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Base release version (e.g. 0.220.43+43)'
+        description: 'Base release version (e.g. 0.220.46+46)'
         required: true
         type: string
       patch_number:
@@ -38,9 +38,11 @@ jobs:
 
     steps:
       - name: Validate confirmation gate
+        env:
+          CONFIRM_PROMOTE: ${{ inputs.confirm_promote }}
         run: |
           set -euo pipefail
-          if [ "${{ inputs.confirm_promote }}" != "true" ]; then
+          if [ "$CONFIRM_PROMOTE" != "true" ]; then
             echo "::error::confirm_promote must be true to promote a patch to stable."
             exit 1
           fi
@@ -56,21 +58,24 @@ jobs:
       - name: Promote exact verified patch without rebuilding
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          PATCH_NUMBER: ${{ inputs.patch_number }}
+          ROLLOUT: ${{ inputs.rollout }}
         run: |
           set -euo pipefail
           APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
           shorebird patches promote \
             --app-id "$APP_ID" \
-            --release-version "${{ inputs.release_version }}" \
-            --patch-number "${{ inputs.patch_number }}" \
+            --release-version "$RELEASE_VERSION" \
+            --patch-number "$PATCH_NUMBER" \
             --track stable \
-            --rollout "${{ inputs.rollout }}" \
+            --rollout "$ROLLOUT" \
             --platforms android
           {
             echo "## Patch Promoted to Stable"
             echo ""
             echo "- App ID: \`$APP_ID\`"
-            echo "- Release: \`${{ inputs.release_version }}\`"
-            echo "- Patch: \`${{ inputs.patch_number }}\`"
-            echo "- Rollout: \`${{ inputs.rollout }}%\`"
+            echo "- Release: \`$RELEASE_VERSION\`"
+            echo "- Patch: \`$PATCH_NUMBER\`"
+            echo "- Rollout: \`$ROLLOUT%\`"
           } >> "$GITHUB_STEP_SUMMARY"

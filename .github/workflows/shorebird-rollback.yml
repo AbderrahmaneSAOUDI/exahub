@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Base release version (e.g. 0.220.43+43)'
+        description: 'Base release version (e.g. 0.220.46+46)'
         required: true
         type: string
       patch_number:
@@ -33,9 +33,11 @@ jobs:
 
     steps:
       - name: Validate confirmation gate
+        env:
+          CONFIRM_ROLLBACK: ${{ inputs.confirm_rollback }}
         run: |
           set -euo pipefail
-          if [ "${{ inputs.confirm_rollback }}" != "true" ]; then
+          if [ "$CONFIRM_ROLLBACK" != "true" ]; then
             echo "::error::confirm_rollback must be true to roll back a patch."
             exit 1
           fi
@@ -51,19 +53,21 @@ jobs:
       - name: Roll back exact patch
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          PATCH_NUMBER: ${{ inputs.patch_number }}
         run: |
           set -euo pipefail
           APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
           shorebird patches rollback \
             --app-id "$APP_ID" \
-            --release-version "${{ inputs.release_version }}" \
-            --patch-number "${{ inputs.patch_number }}" \
+            --release-version "$RELEASE_VERSION" \
+            --patch-number "$PATCH_NUMBER" \
             --platforms android \
             --require-change
           {
             echo "## Patch Rolled Back"
             echo ""
             echo "- App ID: \`$APP_ID\`"
-            echo "- Release: \`${{ inputs.release_version }}\`"
-            echo "- Patch: \`${{ inputs.patch_number }}\`"
+            echo "- Release: \`$RELEASE_VERSION\`"
+            echo "- Patch: \`$PATCH_NUMBER\`"
           } >> "$GITHUB_STEP_SUMMARY"

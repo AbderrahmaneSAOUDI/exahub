@@ -16,6 +16,14 @@ on:
         options:
           - apk
           - aab
+      dart_define_track:
+        description: 'Build-time SHOREBIRD_TRACK dart-define (use stable for production; staging ONLY for isolated QA)'
+        required: false
+        default: 'stable'
+        type: choice
+        options:
+          - stable
+          - staging
       confirm_release:
         description: 'Confirm creation of a new immutable Shorebird Android base release'
         required: true
@@ -38,9 +46,11 @@ jobs:
 
     steps:
       - name: Validate confirmation gate
+        env:
+          CONFIRM_RELEASE: ${{ inputs.confirm_release }}
         run: |
           set -euo pipefail
-          if [ "${{ inputs.confirm_release }}" != "true" ]; then
+          if [ "$CONFIRM_RELEASE" != "true" ]; then
             echo "::error::confirm_release must be true to create a base release."
             exit 1
           fi
@@ -80,22 +90,16 @@ jobs:
           cache: true
           flutter-version: '3.50.4'
 
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/settings.gradle.kts', 'android/app/build.gradle.kts') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
-
-      - name: Read app metadata & verify no duplicate release
+      - name: Verify Shorebird CI authentication & no duplicate release
         id: meta
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          DART_DEFINE_TRACK: ${{ inputs.dart_define_track || 'stable' }}
         run: |
           set -euo pipefail
+          shorebird account whoami >/dev/null
+          echo "Shorebird CI authentication succeeded."
+
           APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
           VERSION=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | tr -d '\r')
           APP_PKG=$(grep -E 'applicationId\s*=' android/app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
@@ -109,6 +113,7 @@ jobs:
           echo "shorebird_version=$SHOREBIRD_VER" >> "$GITHUB_OUTPUT"
           echo "flutter_version=$FLUTTER_VER" >> "$GITHUB_OUTPUT"
           echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+          echo "dart_define_track=$DART_DEFINE_TRACK" >> "$GITHUB_OUTPUT"
 
           echo "Checking existing releases for $APP_ID ($VERSION)..."
           EXISTING=$(shorebird releases list --app-id "$APP_ID" --json | awk '/^\{/{flag=1} flag' | jq -r --arg v "$VERSION" '.data.releases // [] | map(select(.version == $v)) | length')
@@ -116,6 +121,16 @@ jobs:
             echo "::error::Release $VERSION already exists in Shorebird app $APP_ID. Bump pubspec.yaml before releasing."
             exit 1
           fi
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/settings.gradle.kts', 'android/app/build.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Install dependencies & verify checks
         run: |
@@ -133,30 +148,38 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
           chmod 600 android/app/upload-keystore.jks
-          cat > android/key.properties <<EOF
-          storePassword=$ANDROID_KEYSTORE_PASSWORD
-          keyPassword=$ANDROID_KEY_PASSWORD
-          keyAlias=$ANDROID_KEY_ALIAS
-          storeFile=app/upload-keystore.jks
-          EOF
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=app/upload-keystore.jks\n' \
+            "$ANDROID_KEYSTORE_PASSWORD" \
+            "$ANDROID_KEY_PASSWORD" \
+            "$ANDROID_KEY_ALIAS" > android/key.properties
           chmod 600 android/key.properties
+          # Verify keystore opens and print public SHA-256 fingerprint only.
+          CERT_SHA256="$(keytool -list -v -keystore android/app/upload-keystore.jks -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | grep -m1 'SHA256:' | awk '{print $2}')"
+          echo "Signing certificate SHA-256: $CERT_SHA256"
 
       - name: Create Shorebird Android base release
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          ARTIFACT_TYPE: ${{ inputs.artifact }}
+          DART_DEFINE_TRACK: ${{ inputs.dart_define_track || 'stable' }}
         run: |
           set -euo pipefail
-          shorebird release android \
-            --artifact="${{ inputs.artifact }}" \
-            --target-platform=android-arm64
+          ARGS=(--artifact="$ARTIFACT_TYPE" --target-platform=android-arm64)
+          if [ "$DART_DEFINE_TRACK" != "stable" ]; then
+            ARGS+=("--dart-define=SHOREBIRD_TRACK=$DART_DEFINE_TRACK")
+          fi
+          shorebird release android "${ARGS[@]}"
 
       - name: Collect artifact metadata & checksum
         id: artifact
+        env:
+          ARTIFACT_TYPE: ${{ inputs.artifact }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          if [ "${{ inputs.artifact }}" = "apk" ]; then
+          if [ "$ARTIFACT_TYPE" = "apk" ]; then
             FILE="build/app/outputs/flutter-apk/app-release.apk"
           else
             FILE="build/app/outputs/bundle/release/app-release.aab"
@@ -176,13 +199,14 @@ jobs:
             --arg app_id "${{ steps.meta.outputs.app_id }}" \
             --arg package_name "${{ steps.meta.outputs.package_name }}" \
             --arg version "${{ steps.meta.outputs.version }}" \
-            --arg artifact_type "${{ inputs.artifact }}" \
+            --arg artifact_type "$ARTIFACT_TYPE" \
+            --arg dart_define_track "${{ steps.meta.outputs.dart_define_track }}" \
             --arg bytes "$BYTES" \
             --arg sha256 "$SHA256" \
             --arg shorebird_version "${{ steps.meta.outputs.shorebird_version }}" \
             --arg flutter_version "${{ steps.meta.outputs.flutter_version }}" \
-            --arg run_url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            '{commit: $commit, app_id: $app_id, package_name: $package_name, version: $version, artifact_type: $artifact_type, bytes: ($bytes | tonumber), sha256: $sha256, shorebird_version: $shorebird_version, flutter_version: $flutter_version, run_url: $run_url}' \
+            --arg run_url "$RUN_URL" \
+            '{commit: $commit, app_id: $app_id, package_name: $package_name, version: $version, artifact_type: $artifact_type, dart_define_track: $dart_define_track, bytes: ($bytes | tonumber), sha256: $sha256, shorebird_version: $shorebird_version, flutter_version: $flutter_version, run_url: $run_url}' \
             > dist-meta/release-metadata.json
 
           {
@@ -194,7 +218,8 @@ jobs:
             echo "| App ID | \`${{ steps.meta.outputs.app_id }}\` |"
             echo "| Package | \`${{ steps.meta.outputs.package_name }}\` |"
             echo "| Commit | \`${{ steps.meta.outputs.commit_sha }}\` |"
-            echo "| Artifact | \`${{ inputs.artifact }}\` ($BYTES bytes) |"
+            echo "| Build Track Define | \`${{ steps.meta.outputs.dart_define_track }}\` |"
+            echo "| Artifact | \`$ARTIFACT_TYPE\` ($BYTES bytes) |"
             echo "| SHA-256 | \`$SHA256\` |"
             echo "| Shorebird | \`${{ steps.meta.outputs.shorebird_version }}\` |"
             echo "| Flutter | \`${{ steps.meta.outputs.flutter_version }}\` |"
