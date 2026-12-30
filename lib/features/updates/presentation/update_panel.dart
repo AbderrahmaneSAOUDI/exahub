@@ -268,6 +268,11 @@ class _UpdatePanelSheet extends StatelessWidget {
                         : 'Native background updates check stable on launch. This build checks ${state.track}.',
                     style: ExaTypography.cardSubtitle(secondaryInk),
                   ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'OTA acceptance marker: MANUAL-A',
+                    style: ExaTypography.cardSubtitle(primaryInk),
+                  ),
                 ],
               ],
             ),
