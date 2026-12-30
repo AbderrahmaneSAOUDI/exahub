@@ -119,10 +119,25 @@ abstract class UpdateProvider {
 
 /// Production [UpdateProvider] backed by `package:shorebird_code_push`.
 class ShorebirdUpdateProvider implements UpdateProvider {
-  ShorebirdUpdateProvider({ShorebirdUpdater? updater})
-    : _updater = updater ?? ShorebirdUpdater();
+  ShorebirdUpdateProvider({
+    ShorebirdUpdater? updater,
+    Future<void> Function()? verifyReachability,
+  }) : _updater = updater ?? ShorebirdUpdater(),
+       _verifyReachability = verifyReachability ?? _defaultVerifyReachability;
 
   final ShorebirdUpdater _updater;
+  final Future<void> Function() _verifyReachability;
+
+  /// Lightweight DNS check before invoking Shorebird's C API.
+  ///
+  /// Real-device testing on `shorebird_code_push: 2.0.7` showed that when the
+  /// device is offline, the native updater logs `UnknownHostException` but
+  /// returns `UpdateStatus.upToDate` instead of throwing. Probing DNS first
+  /// surfaces an honest offline state without adding packages or permissions.
+  static Future<void> _defaultVerifyReachability() async {
+    await InternetAddress.lookup('api.shorebird.dev')
+        .timeout(const Duration(seconds: 4));
+  }
 
   @override
   bool get isAvailable {
@@ -173,6 +188,7 @@ class ShorebirdUpdateProvider implements UpdateProvider {
   Future<ProviderUpdateStatus> checkForUpdate({required String track}) async {
     if (!isAvailable) return ProviderUpdateStatus.unavailable;
     try {
+      await _verifyReachability();
       final status = await _updater.checkForUpdate(track: _toTrack(track));
       return switch (status) {
         UpdateStatus.upToDate => ProviderUpdateStatus.upToDate,
@@ -209,6 +225,7 @@ class ShorebirdUpdateProvider implements UpdateProvider {
       );
     }
     try {
+      await _verifyReachability();
       await _updater.update(track: _toTrack(track));
     } on SocketException {
       throw const UpdateProviderException(

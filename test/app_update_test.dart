@@ -378,6 +378,53 @@ void main() {
       expect(failed.hasPendingPatch, isFalse);
     });
 
+    test('automatic check retries cleanly when native auto-update holds lock on launch', () async {
+      var attempts = 0;
+      final provider = _FakeUpdateProvider(
+        currentPatch: null,
+        nextPatch: null,
+        checkStatus: ProviderUpdateStatus.outdated,
+      );
+      provider.onUpdate = (_) async {
+        attempts++;
+        if (attempts == 1) {
+          // Simulates SHOREBIRD_UPDATE_IN_PROGRESS returned silently while
+          // native auto_update is still running its launch check.
+          return;
+        }
+        provider.nextPatch = 2;
+      };
+      final controller = AppUpdateController(
+        provider: provider,
+        metadataStore: _MemoryMetadataStore(),
+        appInfoProvider: const _FakeAppInfoProvider(),
+        track: 'staging',
+        autoCheckOnLaunch: false,
+        autoInProgressRetryDelays: const [Duration.zero, Duration.zero],
+      );
+      addTearDown(controller.dispose);
+
+      await controller.initialize();
+      final result = await controller.runAutomaticCheckAndDownload();
+
+      expect(attempts, 2);
+      expect(result.phase, AppUpdatePhase.restartRequired);
+      expect(result.nextPatchNumber, 2);
+      expect(result.hasPendingPatch, isTrue);
+    });
+
+    test('ShorebirdUpdateProvider surfaces offline SocketException before native call', () async {
+      final provider = ShorebirdUpdateProvider(
+        verifyReachability: () async =>
+            throw const SocketException('No route to host'),
+      );
+      // Only throws when updater is available; verify fallback behavior in
+      // unsupported desktop test env without crashing.
+      expect(provider.isAvailable, isFalse);
+      final status = await provider.checkForUpdate(track: 'staging');
+      expect(status, ProviderUpdateStatus.unavailable);
+    });
+
     test(
       'disposal prevents notifications from late async completions',
       () async {

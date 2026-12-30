@@ -167,6 +167,11 @@ class AppUpdateController extends ChangeNotifier {
       Duration(minutes: 15),
       Duration(minutes: 60),
     ],
+    this.autoInProgressRetryDelays = const [
+      Duration(seconds: 4),
+      Duration(seconds: 10),
+      Duration(seconds: 16),
+    ],
   }) : _provider = provider ?? ShorebirdUpdateProvider(),
        _metadataStore =
            metadataStore ?? const SecureStorageUpdateMetadataStore(),
@@ -193,6 +198,9 @@ class AppUpdateController extends ChangeNotifier {
              UpdateTrackConfig.nativeAutoUpdateEnabled,
        );
 
+  static const String unverifiedUpdateMessage =
+      'Update could not be verified. Try again.';
+
   final UpdateProvider _provider;
   final UpdateMetadataStore _metadataStore;
   final AppInfoProvider _appInfoProvider;
@@ -205,6 +213,7 @@ class AppUpdateController extends ChangeNotifier {
   final Duration checkTimeout;
   final Duration downloadTimeout;
   final List<Duration> backoffSchedule;
+  final List<Duration> autoInProgressRetryDelays;
 
   AppUpdateState _state;
   AppUpdateState get state => _state;
@@ -567,7 +576,7 @@ class AppUpdateController extends ChangeNotifier {
           AppUpdatePhase.upToDate => "You're up to date.",
           AppUpdatePhase.unavailable =>
             'Updates are unavailable in this build.',
-          _ => 'Update could not be verified. Try again.',
+          _ => unverifiedUpdateMessage,
         };
         await _metadataStore.write(
           lastCheckedAt: checkedAt,
@@ -636,13 +645,30 @@ class AppUpdateController extends ChangeNotifier {
   }
 
   /// Checks and, if outdated, downloads in one single-flight background flow.
+  ///
+  /// When native `auto_update: true` is still running on launch, Shorebird's
+  /// `update()` returns `SHOREBIRD_UPDATE_IN_PROGRESS` silently without
+  /// staging a patch. Bound-retry a few times so automatic staging updates
+  /// complete reliably without requiring manual intervention.
   Future<AppUpdateState> runAutomaticCheckAndDownload() async {
     final checked = await checkForUpdates(manual: false);
     if (_disposed) return checked;
-    if (checked.phase == AppUpdatePhase.available && !checked.hasPendingPatch) {
-      return downloadUpdate();
+    if (checked.phase != AppUpdatePhase.available || checked.hasPendingPatch) {
+      return checked;
     }
-    return checked;
+    var result = await downloadUpdate();
+    for (final delay in autoInProgressRetryDelays) {
+      if (_disposed ||
+          result.hasPendingPatch ||
+          result.phase != AppUpdatePhase.error ||
+          result.errorMessage != unverifiedUpdateMessage) {
+        break;
+      }
+      await Future<void>.delayed(delay);
+      if (_disposed || _state.hasPendingPatch) break;
+      result = await downloadUpdate();
+    }
+    return result;
   }
 
   bool _canRunAutomaticCheck() {
