@@ -102,7 +102,7 @@ class _AdminScreenState extends State<AdminScreen> {
     if (stream == null) return;
     _linkSubscription = stream.listen(
       (uri) {
-        if (uri.scheme == 'exahub' && uri.host == 'admin-auth') {
+        if (isAdminAuthCallbackUri(uri)) {
           unawaited(_completeSignIn(uri));
         }
       },

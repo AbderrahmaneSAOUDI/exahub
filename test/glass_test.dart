@@ -33,7 +33,9 @@ class _FakeAdminApiClient extends AdminApiClient {
   @override
   Future<AdminSession> handleAuthCallback(Uri uri) async {
     session = const AdminSession(
-      token: 'fake-bearer',
+      accessToken: 'fake-bearer',
+      refreshToken: 'fake-refresh',
+      sessionId: '00000000-0000-4000-8000-000000000001',
       id: 66388015,
       login: 'test-admin',
       expiresAtEpochSeconds: 2000000000,
@@ -219,7 +221,9 @@ void main() {
   ) async {
     final api = _FakeAdminApiClient(
       session: const AdminSession(
-        token: 'tok',
+        accessToken: 'tok',
+        refreshToken: 'ref',
+        sessionId: '00000000-0000-4000-8000-000000000002',
         id: 66388015,
         login: 'admin-user',
         expiresAtEpochSeconds: 2000000000,

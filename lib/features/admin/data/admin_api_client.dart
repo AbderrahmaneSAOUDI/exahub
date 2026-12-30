@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -9,30 +10,47 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../catalog/models/catalog.dart';
 
 const String adminBaseUrl = 'https://www.saoudi.online/exahub-admin';
+const String adminMobileCallbackHost = 'www.saoudi.online';
+const String adminMobileCallbackPath = '/exahub-admin/auth/mobile/callback';
 const int maxAdminPdfBytes = 4 * 1024 * 1024;
 
-const String _tokenKey = 'exahub.admin.session.token';
+const String _accessTokenKey = 'exahub.admin.session.accessToken';
+const String _refreshTokenKey = 'exahub.admin.session.refreshToken';
+const String _sessionIdKey = 'exahub.admin.session.id';
 const String _loginKey = 'exahub.admin.session.login';
-const String _idKey = 'exahub.admin.session.id';
+const String _userIdKey = 'exahub.admin.session.userId';
 const String _expiresAtKey = 'exahub.admin.session.expiresAt';
+const String _roleKey = 'exahub.admin.session.role';
+const String _permissionsKey = 'exahub.admin.session.permissions';
 const String _pendingStateKey = 'exahub.admin.oauth.state';
 const String _pendingVerifierKey = 'exahub.admin.oauth.verifier';
 
 class AdminSession {
   const AdminSession({
-    required this.token,
+    required this.accessToken,
+    this.refreshToken,
+    this.sessionId,
     required this.id,
     required this.login,
     required this.expiresAtEpochSeconds,
+    this.role = 'owner',
+    this.permissions = const [],
   });
 
-  final String token;
+  final String accessToken;
+  final String? refreshToken;
+  final String? sessionId;
   final int id;
   final String login;
   final int expiresAtEpochSeconds;
+  final String role;
+  final List<String> permissions;
 
   bool get isExpired =>
       DateTime.now().millisecondsSinceEpoch ~/ 1000 >= expiresAtEpochSeconds;
+
+  bool hasPermission(String permission) =>
+      role == 'owner' || permissions.contains(permission);
 }
 
 class AdminCatalogSnapshot {
@@ -89,6 +107,11 @@ class AdminApiException implements Exception {
   String toString() => message;
 }
 
+bool isAdminAuthCallbackUri(Uri uri) =>
+    uri.scheme == 'https' &&
+    uri.host == adminMobileCallbackHost &&
+    uri.path == adminMobileCallbackPath;
+
 class AdminApiClient {
   AdminApiClient({
     Dio? dio,
@@ -112,13 +135,14 @@ class AdminApiClient {
   AdminSession? _session;
   String? _pendingState;
   String? _pendingVerifier;
+  Future<bool>? _refreshInFlight;
 
   AdminSession? get currentSession => _session;
 
   String _endpoint(String path) => '$baseUrl$path';
 
   Map<String, String> _authHeaders({Map<String, String>? extra}) {
-    final token = _session?.token;
+    final token = _session?.accessToken;
     return {
       if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
       ...?extra,
@@ -128,51 +152,75 @@ class AdminApiClient {
   Future<AdminSession?> restoreSession() async {
     try {
       final values = await Future.wait([
-        _storage.read(key: _tokenKey),
+        _storage.read(key: _accessTokenKey),
+        _storage.read(key: _refreshTokenKey),
+        _storage.read(key: _sessionIdKey),
         _storage.read(key: _loginKey),
-        _storage.read(key: _idKey),
+        _storage.read(key: _userIdKey),
         _storage.read(key: _expiresAtKey),
+        _storage.read(key: _roleKey),
+        _storage.read(key: _permissionsKey),
       ]);
-      final token = values[0];
-      final login = values[1];
-      final id = int.tryParse(values[2] ?? '');
-      final expiresAt = int.tryParse(values[3] ?? '');
-      if (token == null ||
-          token.isEmpty ||
+      final accessToken = values[0];
+      final refreshToken = values[1];
+      final sessionId = values[2];
+      final login = values[3];
+      final id = int.tryParse(values[4] ?? '');
+      final expiresAt = int.tryParse(values[5] ?? '');
+      final role = values[6] ?? 'owner';
+      final permissionsRaw = values[7];
+      final permissions = permissionsRaw == null || permissionsRaw.isEmpty
+          ? const <String>[]
+          : (jsonDecode(permissionsRaw) as List<dynamic>)
+                .whereType<String>()
+                .toList(growable: false);
+      if (accessToken == null ||
+          accessToken.isEmpty ||
           login == null ||
           login.isEmpty ||
           id == null ||
           expiresAt == null) {
         return null;
       }
-      final candidate = AdminSession(
-        token: token,
+      _session = AdminSession(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+        sessionId: sessionId,
         id: id,
         login: login,
         expiresAtEpochSeconds: expiresAt,
+        role: role,
+        permissions: permissions,
       );
-      if (candidate.isExpired) {
-        await signOut();
-        return null;
+      if (_session!.isExpired) {
+        final refreshed = await _refreshSession();
+        if (!refreshed) {
+          await _clearLocalSession();
+          return null;
+        }
       }
-      _session = candidate;
       final response = await _dio.get<Map<String, dynamic>>(
         _endpoint('/api/v1/session'),
         options: Options(headers: _authHeaders()),
       );
       final data = response.data;
       if (data == null || data['authenticated'] != true) {
-        await signOut();
+        await _clearLocalSession();
         return null;
       }
       return _session;
     } on DioException catch (error) {
       final status = error.response?.statusCode;
-      if (status == 401 || status == 403) {
-        await signOut();
+      if (status == 401) {
+        final refreshed = await _refreshSession();
+        if (refreshed) return _session;
+        await _clearLocalSession();
         return null;
       }
-      // Keep locally stored session when offline so user isn't kicked out.
+      if (status == 403) {
+        await _clearLocalSession();
+        return null;
+      }
       return _session;
     } on Object {
       return null;
@@ -198,14 +246,16 @@ class AdminApiClient {
     }
 
     return Uri.parse(_endpoint('/auth/mobile')).replace(
-      queryParameters: {'state': state, 'code_challenge': challenge},
+      queryParameters: {
+        'state': state,
+        'code_challenge': challenge,
+        'code_challenge_method': 'S256',
+      },
     );
   }
 
   Future<AdminSession> handleAuthCallback(Uri uri) async {
-    if (uri.scheme != 'exahub' ||
-        uri.host != 'admin-auth' ||
-        uri.path != '/callback') {
+    if (!isAdminAuthCallbackUri(uri)) {
       throw const AdminApiException(
         code: 'invalid_callback',
         message: 'Unexpected sign-in callback URL.',
@@ -253,48 +303,118 @@ class AdminApiClient {
         data: {'code': code, 'codeVerifier': codeVerifier},
         options: Options(headers: {'Content-Type': 'application/json'}),
       );
-      final data = response.data ?? const {};
-      final token = data['token'] as String?;
-      final admin = data['admin'] as Map<String, dynamic>?;
-      final expiresAt = data['expiresAt'] as int?;
-      final id = admin?['id'] as int?;
-      final login = admin?['login'] as String?;
-      if (token == null ||
-          id == null ||
-          login == null ||
-          expiresAt == null) {
-        throw const AdminApiException(
-          code: 'invalid_response',
-          message: 'Server returned an incomplete sign-in response.',
-        );
-      }
-
-      final session = AdminSession(
-        token: token,
-        id: id,
-        login: login,
-        expiresAtEpochSeconds: expiresAt,
-      );
-      _session = session;
-      await Future.wait([
-        _storage.write(key: _tokenKey, value: session.token),
-        _storage.write(key: _loginKey, value: session.login),
-        _storage.write(key: _idKey, value: session.id.toString()),
-        _storage.write(
-          key: _expiresAtKey,
-          value: session.expiresAtEpochSeconds.toString(),
-        ),
-      ]);
-      return session;
+      return await _persistTokenResponse(response.data ?? const {});
     } on DioException catch (error) {
       throw _mapDioError(error, fallback: 'Sign-in exchange failed.');
     }
   }
 
+  Future<bool> _refreshSession() async {
+    final active = _refreshInFlight;
+    if (active != null) return active;
+    final task = _performRefresh();
+    _refreshInFlight = task;
+    try {
+      return await task;
+    } finally {
+      if (identical(_refreshInFlight, task)) _refreshInFlight = null;
+    }
+  }
+
+  Future<bool> _performRefresh() async {
+    final refreshToken = _session?.refreshToken;
+    if (refreshToken == null || refreshToken.isEmpty) return false;
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        _endpoint('/api/v1/auth/mobile/refresh'),
+        data: {'refreshToken': refreshToken},
+        options: Options(headers: {'Content-Type': 'application/json'}),
+      );
+      await _persistTokenResponse(response.data ?? const {});
+      return true;
+    } on Object {
+      await _clearLocalSession();
+      return false;
+    }
+  }
+
+  Future<AdminSession> _persistTokenResponse(Map<String, dynamic> data) async {
+    final accessToken = data['accessToken'] as String?;
+    final refreshToken = data['refreshToken'] as String?;
+    final sessionId = data['sessionId'] as String?;
+    final admin = data['admin'] as Map<String, dynamic>?;
+    final expiresAt = data['expiresAt'] as int?;
+    final id = admin?['id'] as int?;
+    final login = admin?['login'] as String?;
+    final role = (data['role'] as String?) ?? 'owner';
+    final permissions = (data['permissions'] as List<dynamic>?)
+            ?.whereType<String>()
+            .toList(growable: false) ??
+        const <String>[];
+    if (accessToken == null || id == null || login == null || expiresAt == null) {
+      throw const AdminApiException(
+        code: 'invalid_response',
+        message: 'Server returned an incomplete sign-in response.',
+      );
+    }
+
+    final session = AdminSession(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      sessionId: sessionId,
+      id: id,
+      login: login,
+      expiresAtEpochSeconds: expiresAt,
+      role: role,
+      permissions: permissions,
+    );
+    _session = session;
+    await Future.wait([
+      _storage.write(key: _accessTokenKey, value: session.accessToken),
+      if (refreshToken != null)
+        _storage.write(key: _refreshTokenKey, value: refreshToken),
+      if (sessionId != null)
+        _storage.write(key: _sessionIdKey, value: sessionId),
+      _storage.write(key: _loginKey, value: session.login),
+      _storage.write(key: _userIdKey, value: session.id.toString()),
+      _storage.write(
+        key: _expiresAtKey,
+        value: session.expiresAtEpochSeconds.toString(),
+      ),
+      _storage.write(key: _roleKey, value: role),
+      _storage.write(key: _permissionsKey, value: jsonEncode(permissions)),
+    ]);
+    return session;
+  }
+
   Future<void> signOut() async {
+    final token = _session?.accessToken;
+    if (token != null && token.isNotEmpty) {
+      try {
+        await _dio.post<void>(
+          _endpoint('/api/v1/auth/mobile/logout'),
+          options: Options(headers: _authHeaders()),
+        );
+      } on Object {
+        // Always clear local credentials even when offline.
+      }
+    }
+    await _clearLocalSession();
+  }
+
+  Future<void> _clearLocalSession() async {
     _session = null;
     await _clearPendingOAuth();
-    for (final key in [_tokenKey, _loginKey, _idKey, _expiresAtKey]) {
+    for (final key in [
+      _accessTokenKey,
+      _refreshTokenKey,
+      _sessionIdKey,
+      _loginKey,
+      _userIdKey,
+      _expiresAtKey,
+      _roleKey,
+      _permissionsKey,
+    ]) {
       try {
         await _storage.delete(key: key);
       } on Object {
@@ -315,12 +435,25 @@ class AdminApiClient {
     }
   }
 
+  Future<T> _withAuthRetry<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 401 && await _refreshSession()) {
+        return await request();
+      }
+      rethrow;
+    }
+  }
+
   Future<AdminCatalogSnapshot> fetchCatalog() async {
     try {
-      final response = await _dio.get<Map<String, dynamic>>(
-        _endpoint('/api/v1/catalog'),
-        queryParameters: {'refresh': '1'},
-        options: Options(headers: _authHeaders()),
+      final response = await _withAuthRetry(
+        () => _dio.get<Map<String, dynamic>>(
+          _endpoint('/api/v1/catalog'),
+          queryParameters: {'refresh': '1'},
+          options: Options(headers: _authHeaders()),
+        ),
       );
       final data = response.data;
       if (data == null || data['catalog'] is! Map<String, dynamic>) {
@@ -387,11 +520,13 @@ class AdminApiClient {
 
   Future<String> _postStructure(Map<String, dynamic> body) async {
     try {
-      final response = await _dio.post<Map<String, dynamic>>(
-        _endpoint('/api/v1/structure/manage'),
-        data: body,
-        options: Options(
-          headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+      final response = await _withAuthRetry(
+        () => _dio.post<Map<String, dynamic>>(
+          _endpoint('/api/v1/structure/manage'),
+          data: body,
+          options: Options(
+            headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+          ),
         ),
       );
       return (response.data?['commitSha'] as String?) ?? '';
@@ -435,11 +570,13 @@ class AdminApiClient {
 
   Future<String> _postDocumentManage(Map<String, dynamic> body) async {
     try {
-      final response = await _dio.post<Map<String, dynamic>>(
-        _endpoint('/api/v1/documents/manage'),
-        data: body,
-        options: Options(
-          headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+      final response = await _withAuthRetry(
+        () => _dio.post<Map<String, dynamic>>(
+          _endpoint('/api/v1/documents/manage'),
+          data: body,
+          options: Options(
+            headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+          ),
         ),
       );
       return (response.data?['commitSha'] as String?) ?? '';
@@ -483,17 +620,19 @@ class AdminApiClient {
       'replacePlaceholder': replacePlaceholder,
     };
     try {
-      final response = await _dio.post<Map<String, dynamic>>(
-        _endpoint('/api/v1/documents/publish'),
-        data: Stream.fromIterable([bytes]),
-        onSendProgress: onProgress,
-        options: Options(
-          headers: _authHeaders(
-            extra: {
-              'Content-Type': 'application/pdf',
-              'Content-Length': bytes.lengthInBytes.toString(),
-              'x-document-metadata': jsonEncode(metadata),
-            },
+      final response = await _withAuthRetry(
+        () => _dio.post<Map<String, dynamic>>(
+          _endpoint('/api/v1/documents/publish'),
+          data: Stream.fromIterable([bytes]),
+          onSendProgress: onProgress,
+          options: Options(
+            headers: _authHeaders(
+              extra: {
+                'Content-Type': 'application/pdf',
+                'Content-Length': bytes.lengthInBytes.toString(),
+                'x-document-metadata': jsonEncode(metadata),
+              },
+            ),
           ),
         ),
       );
@@ -522,17 +661,19 @@ class AdminApiClient {
       'expectedCommitSha': expectedCommitSha,
     };
     try {
-      final response = await _dio.put<Map<String, dynamic>>(
-        _endpoint('/api/v1/documents/${Uri.encodeComponent(id)}'),
-        data: Stream.fromIterable([bytes]),
-        onSendProgress: onProgress,
-        options: Options(
-          headers: _authHeaders(
-            extra: {
-              'Content-Type': 'application/pdf',
-              'Content-Length': bytes.lengthInBytes.toString(),
-              'x-document-replacement': jsonEncode(metadata),
-            },
+      final response = await _withAuthRetry(
+        () => _dio.put<Map<String, dynamic>>(
+          _endpoint('/api/v1/documents/${Uri.encodeComponent(id)}'),
+          data: Stream.fromIterable([bytes]),
+          onSendProgress: onProgress,
+          options: Options(
+            headers: _authHeaders(
+              extra: {
+                'Content-Type': 'application/pdf',
+                'Content-Length': bytes.lengthInBytes.toString(),
+                'x-document-replacement': jsonEncode(metadata),
+              },
+            ),
           ),
         ),
       );
