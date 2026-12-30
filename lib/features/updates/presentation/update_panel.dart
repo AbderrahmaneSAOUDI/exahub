@@ -259,6 +259,11 @@ class _UpdatePanelSheet extends StatelessWidget {
                     ],
                   ),
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  'OTA acceptance marker: NATIVE-AUTO-1',
+                  style: ExaTypography.cardSubtitle(secondaryInk),
+                ),
                 if (state.nativeAutoUpdateEnabled &&
                     state.updaterAvailable) ...[
                   const SizedBox(height: 12),
