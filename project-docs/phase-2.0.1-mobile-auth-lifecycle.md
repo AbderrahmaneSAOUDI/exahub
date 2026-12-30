@@ -1,8 +1,6 @@
 # Phase 2.0.1 — Production Mobile Authentication Lifecycle (Android)
 
-Companion Android documentation for `exahub-admin/project-docs/phase-2.0.1-production-mobile-auth.md`.
-
-Status: **BLOCKED (external backend/App Links provisioning pending)** — Android implementation, unit/widget tests, and arm64 release APK are ready, awaiting live Neon `DATABASE_URL` and root `https://www.saoudi.online/.well-known/assetlinks.json`.
+**Phase 2.0.1 closed on 2026-12-30.** Native Android acceptance passed on `Redmi_Note_8_Pro` with `0.220.37+37` (`de8d692`) and Admin `bccacd9`. The final web checks passed on Admin `cc605fb`. See the [production acceptance record](https://github.com/AbderrahmaneSAOUDI/exahub-admin/blob/674222d851cf52f5a924e691c333a480707a1276/project-docs/phase-2.0.1-production-mobile-auth.md).
 
 ## Changes in `exahub` (`0.220.37+37`)
 
@@ -34,8 +32,16 @@ Status: **BLOCKED (external backend/App Links provisioning pending)** — Androi
   - `adb shell dumpsys package d | grep -A 5 com.exahub.exahub`
   - `adb shell am start -W -a android.intent.action.VIEW -d "https://www.saoudi.online/exahub-admin/auth/mobile/callback?error=provider_denied"`
 
-## Remaining External Prerequisites
+## Live Android verification on 2026-12-30
+- Public `https://www.saoudi.online/.well-known/assetlinks.json` returns HTTP `200`, `application/json`, no redirect (`saoudi_website` `b21f49b`).
+- At the time of Android acceptance, `exahub-admin` ran `bccacd9` (`v0.3.48`) with verified Neon bindings (`exahub-auth` prod / `exahub-auth-staging` preview).
+- Android 11 App Links verified: `Status: always : 200000000`, `resolve-activity` resolves directly to `com.exahub.exahub/.MainActivity`.
+- The owner signed in, returned automatically to Admin and exchanged the code. The session persisted in Production and survived restart. After natural 15-minute expiry, the app rotated the refresh token (`prev_refresh_count=1`, `last_seen_at=08:43:34Z`). Logout revoked the session at `08:44:18Z` with reason `user_logout`.
+- Temporary plaintext `env-exahub-auth.txt` and `env-exahub-auth-staging.txt` were removed.
 
-1. Deploy `exahub-admin` (`v0.3.47+`), provision Neon PostgreSQL, set `DATABASE_URL` in Vercel (separate prod/preview DBs), and run `pnpm db:migrate` + `pnpm db:verify`.
-2. Host `/.well-known/assetlinks.json` at `https://www.saoudi.online/.well-known/assetlinks.json` (in `saoudi_website` or `saoudi-router`) with HTTP `200`, `Content-Type: application/json`, and no redirects.
-3. Re-verify Android App Links on device and complete a live owner GitHub sign-in test (cold start, warm start, restart persistence, refresh, logout).
+## Web acceptance on 2026-12-30 (UTC)
+
+- **Owner login passed.** The phone browser received an owner session at `10:08:45`. Reopening Overview at `10:12:46` displayed five populated statistics. The dashboard and statistics endpoints returned `200`. In the same browser, `/api/v1/session` returned `200` with `authenticated=true`, `role=owner` and `authMethod=cookie`. The account matched the page header.
+- **Non-owner rejection passed, confirmed by the project owner.** A different GitHub account saw “This GitHub account is not on the ExaHub Admin allowlist.” The callback at `10:08:53` was followed by a return to login. The owner confirmed the message because production logs omit the error parameter.
+
+The native token lifecycle results apply to `0.220.37+37`. The browser checks used the separate web cookie session.
