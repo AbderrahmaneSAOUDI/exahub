@@ -48,7 +48,7 @@ class CatalogService {
   CatalogService({
     Dio? dio,
     PdfDownloadService? downloads,
-    Directory? cacheDirectory,
+    this._cacheDirectory,
   }) : _dio =
            dio ??
            Dio(
@@ -57,8 +57,7 @@ class CatalogService {
                receiveTimeout: const Duration(seconds: 5),
              ),
            ),
-       _downloads = downloads ?? PdfDownloadService.shared,
-       _cacheDirectory = cacheDirectory;
+       _downloads = downloads ?? PdfDownloadService.shared;
 
   final Dio _dio;
   final PdfDownloadService _downloads;
@@ -139,7 +138,7 @@ class CatalogService {
 class PdfDownloadService {
   static final PdfDownloadService shared = PdfDownloadService();
 
-  PdfDownloadService({Dio? dio, Directory? downloadDirectory})
+  PdfDownloadService({Dio? dio, this._downloadDirectory})
     : _dio =
           dio ??
           Dio(
@@ -147,8 +146,7 @@ class PdfDownloadService {
               connectTimeout: const Duration(seconds: 4),
               receiveTimeout: const Duration(seconds: 10),
             ),
-          ),
-      _downloadDirectory = downloadDirectory;
+          );
 
   final Dio _dio;
   final Directory? _downloadDirectory;

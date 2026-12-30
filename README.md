@@ -1,62 +1,26 @@
 # ExaHub
 
-## Agent workflow
+ExaHub is a free Flutter/Android application for browsing, downloading, and viewing university exam materials (`Cours`, `TD`, `TP`) and their solutions offline. Academic data is served from the public GitHub repository `AbderrahmaneSAOUDI/exahub-data` (`catalog.json` + PDFs) with no Firebase runtime dependency.
 
-Codex and Gemini CLI share the project guidance in [AGENTS.md](AGENTS.md).
-Task-specific rules, skills, and local helpers are in [.agents](.agents/);
-[GEMINI.md](GEMINI.md) links Gemini to the same instructions. For example,
-`python3 .agents/bin/lookup.py "authentication"` searches the project docs.
-The supplied [portable kit](agents/README.md) contains installation and
-maintenance details. Start a new agent session to load the project settings.
+## Implemented Architecture
 
-ExaHub is a free, community-powered Flutter app for organizing and sharing past university exam papers in one searchable place. It is designed as an archive for students who need fast access to previous exams, filtered by university, department, module, year, semester, and exam type.
+- **Student catalog (offline-first):** Fetches `catalog.json` via the GitHub Contents API (`api.github.com`) with automatic fallback to `raw.githubusercontent.com` on HTTP `429` or `403` rate-limit responses, caches locally as `catalog_cache.json`, and falls back to bundled `assets/mock_catalog.json`.
+- **PDF caching & viewer:** `PdfDownloadService` validates PDF headers, verifies SHA-256 digests and strong ETags, deduplicates concurrent downloads, reconciles removed items, and cleans up orphan metadata. `PdfViewerScreen` renders PDFs offline with `flutter_pdfview` and provides inline error/re-download recovery on `onError`.
+- **In-app Admin (Phase 2.0.1):** Uses GitHub OAuth Authorization Code + PKCE S256 via `https://www.saoudi.online/exahub-admin/auth/mobile` and verified Android App Links (`app_links` + `flutter_deeplinking_enabled=false`). Tokens stay in `FlutterSecureStorage` with `android:allowBackup="false"`, short-lived Bearer JWTs, rotating refresh tokens, and fail-closed defaults.
+- **UI:** Custom Liquid Glass design system (`lib/app/liquid_glass.dart`, `shaders/liquid_glass_ambient.frag`) with light/dark themes and reduced-motion support.
 
-The current app is a Flutter counter scaffold with Android Firebase configuration.
-The following features and architecture are planned, not yet implemented.
+## Verification Commands
 
-## Planned Features
+```bash
+flutter pub get
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze --no-pub
+flutter test --no-pub
+```
 
-- **Browse & Filter**: Find approved exam papers effortlessly.
-- **Fair Access Model**: Standard users get 10 downloads. Uploading a single approved exam unlocks unlimited contributor access.
-- **Secure File Delivery**: Exams are stored in an encrypted in-app cache to mitigate organic piracy.
-- **Uploads & Moderation**: Users can upload new papers (PDF, PNG, JPG) to a pending queue for review by student moderators.
+## Notes
 
-## Tech Stack & Architecture
-
-The planned architecture is feature-first.
-
-- **Frontend**: Flutter (Android Mobile)
-- **State Management**: Riverpod (`@riverpod` generation)
-- **Authentication**: Firebase Auth (Google & Email/Password)
-- **Database**: Cloud Firestore (Aggressively cached locally)
-- **File Storage & Delivery**: Google Drive API (For zero-cost high-volume file delivery)
-
-## Getting Started
-
-1. **Install Dependencies**
-   ```bash
-   flutter pub get
-   ```
-
-2. **Configure Firebase**  
-   We have Firebase configured for Android. Ensure you have the FlutterFire CLI installed:
-   ```bash
-   dart pub global activate flutterfire_cli
-   ~/.pub-cache/bin/flutterfire configure --project=exahub-firebase
-   ```
-
-3. **Run the App**
-   ```bash
-   # OR
-   flutter run            # Run on available Android device/emulator
-   ```
-
-## Project Status & Documentation
-
-This repository is the main Flutter app for ExaHub. 
-- The **source of truth** for the overarching vision and rules is `exahub_description.md`.
-- Tactical specs, architecture blueprints, data models, and access guard logic are isolated within the `project-docs/` folder.
-
-## License
-
-No license file is currently included in this repository.
+- Application ID: `com.exahub.exahub`
+- Release metadata and Phase 2.0.1 records live in `project-docs/`.
+- See `AGENTS.md` and `.agents/rules/git-workflow.md` for repository conventions and versioning (`0.days.prompts+prompts`).
+- Shorebird configuration lives in `shorebird.yaml`; verify Flutter/Shorebird SDK alignment before creating releases.

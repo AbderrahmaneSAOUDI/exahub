@@ -1231,8 +1231,9 @@ class _GlassPressableState extends State<_GlassPressable> {
       onTapDown: active
           ? (details) {
               final box = context.findRenderObject() as RenderBox?;
-              if (box != null)
+              if (box != null) {
                 _updateAlignment(details.localPosition, box.size);
+              }
               setState(() => _pressed = true);
             }
           : null,

@@ -108,205 +108,212 @@ void main() {
     expect(app.themeAnimationDuration, ExaDurations.state);
   });
 
-  testWidgets('BrowseScreen displays skeleton while loading and recovers on retry', (
-    tester,
-  ) async {
-    final json = jsonDecode(
-      File('assets/mock_catalog.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
-    final catalog = Catalog.fromJson(json);
-    var shouldFail = true;
-    final gate = Completer<Catalog>();
-    var firstRefresh = true;
+  testWidgets(
+    'BrowseScreen displays skeleton while loading and recovers on retry',
+    (tester) async {
+      final json = jsonDecode(
+        File('assets/mock_catalog.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final catalog = Catalog.fromJson(json);
+      var shouldFail = true;
+      final gate = Completer<Catalog>();
+      var firstRefresh = true;
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.dark),
-        home: _DynamicBrowseHarness(
-          loadCached: () async => catalog,
-          load: () {
-            if (firstRefresh) {
-              firstRefresh = false;
-              return gate.future;
-            }
-            if (shouldFail) throw const SocketException('Offline');
-            return Future.value(catalog);
-          },
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: _DynamicBrowseHarness(
+            loadCached: () async => catalog,
+            load: () {
+              if (firstRefresh) {
+                firstRefresh = false;
+                return gate.future;
+              }
+              if (shouldFail) throw const SocketException('Offline');
+              return Future.value(catalog);
+            },
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.byType(AcademicGridTile), findsOneWidget);
-    await tester.tap(find.byTooltip('Refresh catalog'));
-    await tester.pump();
-    expect(find.byType(GlassSkeleton), findsOneWidget);
-    expect(tester.widget<GlassSkeleton>(find.byType(GlassSkeleton)).isGrid, isTrue);
-
-    gate.completeError(const SocketException('Offline'));
-    await tester.pumpAndSettle();
-
-    expect(find.text("Couldn't load the catalog."), findsOneWidget);
-    expect(find.text('Check your connection.'), findsOneWidget);
-    expect(find.text('Try again'), findsOneWidget);
-
-    shouldFail = false;
-    await tester.tap(find.text('Try again'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('كلية العلوم والتكنولوجيا - FST'), findsOneWidget);
-  });
-
-  testWidgets('BrowseScreen loads fresh data only when refresh button is clicked', (
-    tester,
-  ) async {
-    final json = jsonDecode(
-      File('assets/mock_catalog.json').readAsStringSync(),
-    ) as Map<String, dynamic>;
-    final catalog = Catalog.fromJson(json);
-    var cachedLoads = 0;
-    var networkLoads = 0;
-    final service = _CallbackCatalogService(
-      () async {
-        networkLoads++;
-        return catalog;
-      },
-      loadCached: () async {
-        cachedLoads++;
-        return catalog;
-      },
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: BrowseScreen(catalogService: service),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(cachedLoads, 1);
-    expect(networkLoads, 0);
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pump();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
-    expect(networkLoads, 0);
-
-    await tester.drag(find.byType(ListView), const Offset(0, 350));
-    await tester.pumpAndSettle();
-    expect(networkLoads, 0);
-
-    await tester.tap(find.byTooltip('Refresh catalog'));
-    await tester.pumpAndSettle();
-    expect(networkLoads, 1);
-  });
-
-  testWidgets('ModulePage shows total size and allows up to 5 parallel downloads', (
-    tester,
-  ) async {
-    final service = _CountingDownloadService();
-    final exams = [
-      for (var i = 1; i <= 6; i++)
-        ExamItem(
-          id: 'item-$i',
-          title: 'Material $i',
-          academicYear: '2025-2026',
-          category: 'Cours',
-          pdfUrl: 'https://example.invalid/$i.pdf',
-          sizeKb: 100,
-          solutionUrl: i == 1 ? 'https://example.invalid/$i-sol.pdf' : null,
-          solutionSizeKb: i == 1 ? 50 : null,
-        ),
-    ];
-    for (final item in exams) {
-      service.pending[item.id] = Completer<({File exam, File? solution})>();
-    }
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.dark),
-        home: ModulePage(
-          module: Module(id: 'm1', name: 'Parallel Module', exams: exams),
-          downloadService: service,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('150 KB'), findsOneWidget);
-
-    for (var i = 1; i <= 5; i++) {
-      final target = find.text('Material $i');
-      await tester.ensureVisible(target);
-      await tester.tap(target);
+      expect(find.byType(AcademicGridTile), findsOneWidget);
+      await tester.tap(find.byTooltip('Refresh catalog'));
       await tester.pump();
-    }
-    expect(service.downloadCalls, 5);
-    expect(service.solutionDownloadCalls, 1);
+      expect(find.byType(GlassSkeleton), findsOneWidget);
+      expect(
+        tester.widget<GlassSkeleton>(find.byType(GlassSkeleton)).isGrid,
+        isTrue,
+      );
 
-    final sixth = find.text('Material 6');
-    await tester.ensureVisible(sixth);
-    await tester.tap(sixth);
-    await tester.pump();
-    expect(service.downloadCalls, 5);
-    expect(
-      find.text('You can download up to 5 materials at the same time.'),
-      findsOneWidget,
-    );
+      gate.completeError(const SocketException('Offline'));
+      await tester.pumpAndSettle();
 
-    for (final item in exams.take(5)) {
-      service.pending[item.id]!.complete((
-        exam: File('/tmp/${item.id}.pdf'),
-        solution: item.solutionUrl != null
-            ? File('/tmp/${item.id}_solution.pdf')
-            : null,
-      ));
-    }
-    await tester.pumpAndSettle();
-    expect(find.byType(PdfViewerScreen), findsNothing);
-  });
+      expect(find.text("Couldn't load the catalog."), findsOneWidget);
+      expect(find.text('Check your connection.'), findsOneWidget);
+      expect(find.text('Try again'), findsOneWidget);
 
-  testWidgets('PdfViewerScreen switches solution instantly without page counter or divider', (
-    tester,
-  ) async {
-    final downloads = _CountingDownloadService();
-    const item = ExamItem(
-      id: 'e1',
-      title: 'Algebra Final',
-      academicYear: '2025-2026',
-      category: 'Cours',
-      pdfUrl: 'https://example.invalid/e1.pdf',
-      sizeKb: 20,
-      solutionUrl: 'https://example.invalid/e1_solution.pdf',
-      solutionSizeKb: 30,
-    );
+      shouldFail = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(Brightness.light),
-        home: PdfViewerScreen(
-          item: item,
-          initialFile: File('/tmp/e1.pdf'),
-          initialSolutionFile: File('/tmp/e1_solution.pdf'),
-          downloadService: downloads,
-          customPdfBuilder: (_) => const SizedBox.expand(),
+      expect(find.text('كلية العلوم والتكنولوجيا - FST'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'BrowseScreen loads fresh data only when refresh button is clicked',
+    (tester) async {
+      final json = jsonDecode(
+        File('assets/mock_catalog.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final catalog = Catalog.fromJson(json);
+      var cachedLoads = 0;
+      var networkLoads = 0;
+      final service = _CallbackCatalogService(
+        () async {
+          networkLoads++;
+          return catalog;
+        },
+        loadCached: () async {
+          cachedLoads++;
+          return catalog;
+        },
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: BrowseScreen(catalogService: service),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
+      expect(cachedLoads, 1);
+      expect(networkLoads, 0);
 
-    expect(find.byType(Divider), findsNothing);
-    expect(find.text('1 / 1'), findsNothing);
-    expect(find.text('—'), findsNothing);
-    expect(find.text('Cours · Offline · 20 KB'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(networkLoads, 0);
 
-    await tester.tap(find.text('Solution'));
-    await tester.pump();
-    expect(find.text('Solution · Offline · 30 KB'), findsOneWidget);
-    expect(downloads.downloadCalls, 0);
-    expect(downloads.solutionDownloadCalls, 0);
-  });
+      await tester.drag(find.byType(ListView), const Offset(0, 350));
+      await tester.pumpAndSettle();
+      expect(networkLoads, 0);
+
+      await tester.tap(find.byTooltip('Refresh catalog'));
+      await tester.pumpAndSettle();
+      expect(networkLoads, 1);
+    },
+  );
+
+  testWidgets(
+    'ModulePage shows total size and allows up to 5 parallel downloads',
+    (tester) async {
+      final service = _CountingDownloadService();
+      final exams = [
+        for (var i = 1; i <= 6; i++)
+          ExamItem(
+            id: 'item-$i',
+            title: 'Material $i',
+            academicYear: '2025-2026',
+            category: 'Cours',
+            pdfUrl: 'https://example.invalid/$i.pdf',
+            sizeKb: 100,
+            solutionUrl: i == 1 ? 'https://example.invalid/$i-sol.pdf' : null,
+            solutionSizeKb: i == 1 ? 50 : null,
+          ),
+      ];
+      for (final item in exams) {
+        service.pending[item.id] = Completer<({File exam, File? solution})>();
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.dark),
+          home: ModulePage(
+            module: Module(id: 'm1', name: 'Parallel Module', exams: exams),
+            downloadService: service,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('150 KB'), findsOneWidget);
+
+      for (var i = 1; i <= 5; i++) {
+        final target = find.text('Material $i');
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pump();
+      }
+      expect(service.downloadCalls, 5);
+      expect(service.solutionDownloadCalls, 1);
+
+      final sixth = find.text('Material 6');
+      await tester.ensureVisible(sixth);
+      await tester.tap(sixth);
+      await tester.pump();
+      expect(service.downloadCalls, 5);
+      expect(
+        find.text('You can download up to 5 materials at the same time.'),
+        findsOneWidget,
+      );
+
+      for (final item in exams.take(5)) {
+        service.pending[item.id]!.complete((
+          exam: File('/tmp/${item.id}.pdf'),
+          solution: item.solutionUrl != null
+              ? File('/tmp/${item.id}_solution.pdf')
+              : null,
+        ));
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(PdfViewerScreen), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'PdfViewerScreen switches solution instantly without page counter or divider',
+    (tester) async {
+      final downloads = _CountingDownloadService();
+      const item = ExamItem(
+        id: 'e1',
+        title: 'Algebra Final',
+        academicYear: '2025-2026',
+        category: 'Cours',
+        pdfUrl: 'https://example.invalid/e1.pdf',
+        sizeKb: 20,
+        solutionUrl: 'https://example.invalid/e1_solution.pdf',
+        solutionSizeKb: 30,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: PdfViewerScreen(
+            item: item,
+            initialFile: File('/tmp/e1.pdf'),
+            initialSolutionFile: File('/tmp/e1_solution.pdf'),
+            downloadService: downloads,
+            customPdfBuilder: (_) => const SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Divider), findsNothing);
+      expect(find.text('1 / 1'), findsNothing);
+      expect(find.text('—'), findsNothing);
+      expect(find.text('Cours · Offline · 20 KB'), findsOneWidget);
+
+      await tester.tap(find.text('Solution'));
+      await tester.pump();
+      expect(find.text('Solution · Offline · 30 KB'), findsOneWidget);
+      expect(downloads.downloadCalls, 0);
+      expect(downloads.solutionDownloadCalls, 0);
+    },
+  );
 
   testWidgets(
     'BrowseScreen navigates faculty, department, year, semester, module',
@@ -414,8 +421,7 @@ class _DynamicBrowseHarnessState extends State<_DynamicBrowseHarness> {
 }
 
 class _CallbackCatalogService extends CatalogService {
-  _CallbackCatalogService(this._load, {Future<Catalog> Function()? loadCached})
-    : _loadCached = loadCached;
+  _CallbackCatalogService(this._load, {this._loadCached});
   final Future<Catalog> Function() _load;
   final Future<Catalog> Function()? _loadCached;
 

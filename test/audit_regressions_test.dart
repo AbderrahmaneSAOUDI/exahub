@@ -223,6 +223,30 @@ void main() {
       ),
       isTrue,
     );
+    expect(
+      isAdminAuthCallbackUri(
+        Uri.parse('http://www.saoudi.online/exahub-admin/auth/mobile/callback'),
+      ),
+      isFalse,
+    );
+    expect(
+      isAdminAuthCallbackUri(
+        Uri.parse('https://evil.example/exahub-admin/auth/mobile/callback'),
+      ),
+      isFalse,
+    );
+    expect(
+      isAdminAuthCallbackUri(
+        Uri.parse(
+          'https://www.saoudi.online/exahub-admin/auth/mobile/callback/extra',
+        ),
+      ),
+      isFalse,
+    );
+    expect(
+      isAdminAuthCallbackUri(Uri.parse('exahub://auth/mobile/callback')),
+      isFalse,
+    );
   });
 
   test('AdminAuthLinkCoordinator deduplicates alternating URIs', () async {

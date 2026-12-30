@@ -832,7 +832,7 @@ class AdminApiClient {
       'academicYear': academicYear,
       'title': title,
       'role': role,
-      if (relatedExamId != null) 'relatedExamId': relatedExamId,
+      'relatedExamId': ?relatedExamId,
       'replacePlaceholder': replacePlaceholder,
     };
     try {

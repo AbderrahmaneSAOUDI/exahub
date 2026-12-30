@@ -551,8 +551,9 @@ class _AdminScreenState extends State<AdminScreen> {
             : 'Material published. Ready for next file.',
       );
     } on AdminApiException catch (error) {
-      if (mounted)
+      if (mounted) {
         showLiquidGlassSnackBar(context, error.message, isError: true);
+      }
     } on Object {
       if (mounted) {
         showLiquidGlassSnackBar(

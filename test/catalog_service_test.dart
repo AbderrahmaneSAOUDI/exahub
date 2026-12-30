@@ -152,9 +152,8 @@ void main() {
       final cachedCatalog = _catalogWith(
         _item('https://example.invalid/exam.pdf'),
       );
-      await File('${directory.path}/catalog_cache.json').writeAsString(
-        jsonEncode(cachedCatalog.toJson()),
-      );
+      await File('${directory.path}/catalog_cache.json')
+          .writeAsString(jsonEncode(cachedCatalog.toJson()));
       final service = CatalogService(
         dio: dio,
         downloads: PdfDownloadService(downloadDirectory: directory),
@@ -167,44 +166,41 @@ void main() {
     },
   );
 
-  test(
-    'downloadWithSolution fetches exam and solution together and enables instant local lookup',
-    () async {
-      final service = PdfDownloadService(downloadDirectory: directory);
-      await server.set(
-        '/exam.pdf',
-        '%PDF-1.4 exam'.codeUnits,
-        etag: '"exam-both-v1"',
-      );
-      await server.set(
-        '/solution.pdf',
-        '%PDF-1.4 solution'.codeUnits,
-        etag: '"sol-both-v1"',
-      );
-      final item = _item(
-        server.url('/exam.pdf').toString(),
-        solutionUrl: server.url('/solution.pdf').toString(),
-      );
+  test('downloadWithSolution fetches exam and solution together and enables instant local lookup', () async {
+    final service = PdfDownloadService(downloadDirectory: directory);
+    await server.set(
+      '/exam.pdf',
+      '%PDF-1.4 exam'.codeUnits,
+      etag: '"exam-both-v1"',
+    );
+    await server.set(
+      '/solution.pdf',
+      '%PDF-1.4 solution'.codeUnits,
+      etag: '"sol-both-v1"',
+    );
+    final item = _item(
+      server.url('/exam.pdf').toString(),
+      solutionUrl: server.url('/solution.pdf').toString(),
+    );
 
-      final progressEvents = <(int, int)>[];
-      final files = await service.downloadWithSolution(
-        item,
-        onProgress: (received, total) => progressEvents.add((received, total)),
-      );
+    final progressEvents = <(int, int)>[];
+    final files = await service.downloadWithSolution(
+      item,
+      onProgress: (received, total) => progressEvents.add((received, total)),
+    );
 
-      expect(await files.exam.readAsString(), '%PDF-1.4 exam');
-      expect(await files.solution!.readAsString(), '%PDF-1.4 solution');
-      expect(progressEvents, isNotEmpty);
-      expect(await service.isFullyDownloaded(item), isTrue);
+    expect(await files.exam.readAsString(), '%PDF-1.4 exam');
+    expect(await files.solution!.readAsString(), '%PDF-1.4 solution');
+    expect(progressEvents, isNotEmpty);
+    expect(await service.isFullyDownloaded(item), isTrue);
 
-      final localExam = await service.getLocalFileIfExists(item);
-      final localSol = await service.getLocalSolutionFileIfExists(item);
-      expect(localExam?.path, files.exam.path);
-      expect(localSol?.path, files.solution?.path);
-      expect(server.getCount('/exam.pdf'), 1);
-      expect(server.getCount('/solution.pdf'), 1);
-    },
-  );
+    final localExam = await service.getLocalFileIfExists(item);
+    final localSol = await service.getLocalSolutionFileIfExists(item);
+    expect(localExam?.path, files.exam.path);
+    expect(localSol?.path, files.solution?.path);
+    expect(server.getCount('/exam.pdf'), 1);
+    expect(server.getCount('/solution.pdf'), 1);
+  });
 
   test(
     'updates solutions and removes cached files after confirmed deletion',
@@ -498,9 +494,7 @@ class _PdfServer {
   }
 
   Future<void> get _ready async {
-    if (_subscription == null) {
-      _subscription = _server.listen(_handle);
-    }
+    _subscription ??= _server.listen(_handle);
   }
 
   StreamSubscription<HttpRequest>? _subscription;
