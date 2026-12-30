@@ -1,0 +1,69 @@
+name: Shorebird Rollback Patch
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Base release version (e.g. 0.220.43+43)'
+        required: true
+        type: string
+      patch_number:
+        description: 'Exact patch number to roll back'
+        required: true
+        type: string
+      confirm_rollback:
+        description: 'Confirm rollback of this specific patch'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shorebird-rollback-${{ inputs.release_version }}
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Rollback Patch #${{ inputs.patch_number }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production-promote
+
+    steps:
+      - name: Validate confirmation gate
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.confirm_rollback }}" != "true" ]; then
+            echo "::error::confirm_rollback must be true to roll back a patch."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Roll back exact patch
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          set -euo pipefail
+          APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
+          shorebird patches rollback \
+            --app-id "$APP_ID" \
+            --release-version "${{ inputs.release_version }}" \
+            --patch-number "${{ inputs.patch_number }}" \
+            --platforms android \
+            --require-change
+          {
+            echo "## Patch Rolled Back"
+            echo ""
+            echo "- App ID: \`$APP_ID\`"
+            echo "- Release: \`${{ inputs.release_version }}\`"
+            echo "- Patch: \`${{ inputs.patch_number }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

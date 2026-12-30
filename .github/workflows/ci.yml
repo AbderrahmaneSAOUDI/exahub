@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'project-docs/**'
+      - '**.md'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - 'project-docs/**'
+      - '**.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Format, Analyze, Test & Secret Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Shorebird & Flutter 3.50.4
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+          flutter-version: '3.50.4'
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Verify formatting
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Static analysis
+        run: flutter analyze --no-fatal-infos --no-pub
+
+      - name: Run automated tests
+        run: flutter test --no-pub -r compact
+
+      - name: Lightweight secret scan
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -E '\.(jks|keystore)$|(^|/)key\.properties$|(^|/)\.env(\.|$)' | grep -v '\.env\.example$'; then
+            echo "::error::Sensitive signing or environment file is tracked in Git."
+            exit 1
+          fi
+          if git grep -nE 'SHOREBIRD_TOKEN=[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY' -- ':!.github/workflows/ci.yml'; then
+            echo "::error::Potential secret detected in tracked files."
+            exit 1
+          fi
+          echo "Secret scan passed."

@@ -1,0 +1,76 @@
+name: Shorebird Promote Verified Patch
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Base release version (e.g. 0.220.43+43)'
+        required: true
+        type: string
+      patch_number:
+        description: 'Exact verified patch number to promote to stable'
+        required: true
+        type: string
+      rollout:
+        description: 'Rollout percentage (1-100)'
+        required: false
+        default: '100'
+        type: string
+      confirm_promote:
+        description: 'Confirm promotion of this exact tested patch to stable'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shorebird-promote-${{ inputs.release_version }}
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote Patch #${{ inputs.patch_number }} to stable
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production-promote
+
+    steps:
+      - name: Validate confirmation gate
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.confirm_promote }}" != "true" ]; then
+            echo "::error::confirm_promote must be true to promote a patch to stable."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Promote exact verified patch without rebuilding
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          set -euo pipefail
+          APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
+          shorebird patches promote \
+            --app-id "$APP_ID" \
+            --release-version "${{ inputs.release_version }}" \
+            --patch-number "${{ inputs.patch_number }}" \
+            --track stable \
+            --rollout "${{ inputs.rollout }}" \
+            --platforms android
+          {
+            echo "## Patch Promoted to Stable"
+            echo ""
+            echo "- App ID: \`$APP_ID\`"
+            echo "- Release: \`${{ inputs.release_version }}\`"
+            echo "- Patch: \`${{ inputs.patch_number }}\`"
+            echo "- Rollout: \`${{ inputs.rollout }}%\`"
+          } >> "$GITHUB_STEP_SUMMARY"

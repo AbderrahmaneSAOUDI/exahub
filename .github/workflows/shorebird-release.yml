@@ -1,0 +1,215 @@
+name: Shorebird Android Base Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      git_ref:
+        description: 'Git ref or commit SHA to build (defaults to main)'
+        required: false
+        default: 'main'
+        type: string
+      artifact:
+        description: 'Android release artifact type'
+        required: true
+        default: 'apk'
+        type: choice
+        options:
+          - apk
+          - aab
+      confirm_release:
+        description: 'Confirm creation of a new immutable Shorebird Android base release'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shorebird-release
+  cancel-in-progress: false
+
+jobs:
+  release-android:
+    name: Build & Register Shorebird Base Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production-release
+
+    steps:
+      - name: Validate confirmation gate
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.confirm_release }}" != "true" ]; then
+            echo "::error::confirm_release must be true to create a base release."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.git_ref || github.sha }}
+
+      - name: Validate required secrets (without printing values)
+        env:
+          HAS_SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN != '' }}
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          HAS_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          HAS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for var in HAS_SHOREBIRD_TOKEN HAS_KEYSTORE HAS_STORE_PASS HAS_KEY_PASS HAS_KEY_ALIAS; do
+            if [ "${!var}" != "true" ]; then
+              echo "::error::Missing required GitHub secret for ${var#HAS_}."
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ]
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Shorebird & Flutter 3.50.4
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+          flutter-version: '3.50.4'
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/settings.gradle.kts', 'android/app/build.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Read app metadata & verify no duplicate release
+        id: meta
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          set -euo pipefail
+          APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
+          VERSION=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | tr -d '\r')
+          APP_PKG=$(grep -E 'applicationId\s*=' android/app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          SHOREBIRD_VER=$(shorebird --version | head -n1)
+          FLUTTER_VER=$(flutter --version | head -n1)
+          COMMIT_SHA=$(git rev-parse HEAD)
+
+          echo "app_id=$APP_ID" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "package_name=$APP_PKG" >> "$GITHUB_OUTPUT"
+          echo "shorebird_version=$SHOREBIRD_VER" >> "$GITHUB_OUTPUT"
+          echo "flutter_version=$FLUTTER_VER" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+
+          echo "Checking existing releases for $APP_ID ($VERSION)..."
+          EXISTING=$(shorebird releases list --app-id "$APP_ID" --json | awk '/^\{/{flag=1} flag' | jq -r --arg v "$VERSION" '.data.releases // [] | map(select(.version == $v)) | length')
+          if [ "$EXISTING" != "0" ]; then
+            echo "::error::Release $VERSION already exists in Shorebird app $APP_ID. Bump pubspec.yaml before releasing."
+            exit 1
+          fi
+
+      - name: Install dependencies & verify checks
+        run: |
+          set -euo pipefail
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze --no-fatal-infos --no-pub
+          flutter test --no-pub -r compact
+
+      - name: Prepare temporary Android signing config
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          chmod 600 android/app/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=app/upload-keystore.jks
+          EOF
+          chmod 600 android/key.properties
+
+      - name: Create Shorebird Android base release
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          set -euo pipefail
+          shorebird release android \
+            --artifact="${{ inputs.artifact }}" \
+            --target-platform=android-arm64
+
+      - name: Collect artifact metadata & checksum
+        id: artifact
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.artifact }}" = "apk" ]; then
+            FILE="build/app/outputs/flutter-apk/app-release.apk"
+          else
+            FILE="build/app/outputs/bundle/release/app-release.aab"
+          fi
+          if [ ! -f "$FILE" ]; then
+            echo "::error::Expected release artifact not found at $FILE"
+            exit 1
+          fi
+          BYTES=$(stat -c '%s' "$FILE")
+          SHA256=$(sha256sum "$FILE" | awk '{print $1}')
+          echo "path=$FILE" >> "$GITHUB_OUTPUT"
+          echo "bytes=$BYTES" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          mkdir -p dist-meta
+          jq -n \
+            --arg commit "${{ steps.meta.outputs.commit_sha }}" \
+            --arg app_id "${{ steps.meta.outputs.app_id }}" \
+            --arg package_name "${{ steps.meta.outputs.package_name }}" \
+            --arg version "${{ steps.meta.outputs.version }}" \
+            --arg artifact_type "${{ inputs.artifact }}" \
+            --arg bytes "$BYTES" \
+            --arg sha256 "$SHA256" \
+            --arg shorebird_version "${{ steps.meta.outputs.shorebird_version }}" \
+            --arg flutter_version "${{ steps.meta.outputs.flutter_version }}" \
+            --arg run_url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            '{commit: $commit, app_id: $app_id, package_name: $package_name, version: $version, artifact_type: $artifact_type, bytes: ($bytes | tonumber), sha256: $sha256, shorebird_version: $shorebird_version, flutter_version: $flutter_version, run_url: $run_url}' \
+            > dist-meta/release-metadata.json
+
+          {
+            echo "## Shorebird Base Release Created"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Version | \`${{ steps.meta.outputs.version }}\` |"
+            echo "| App ID | \`${{ steps.meta.outputs.app_id }}\` |"
+            echo "| Package | \`${{ steps.meta.outputs.package_name }}\` |"
+            echo "| Commit | \`${{ steps.meta.outputs.commit_sha }}\` |"
+            echo "| Artifact | \`${{ inputs.artifact }}\` ($BYTES bytes) |"
+            echo "| SHA-256 | \`$SHA256\` |"
+            echo "| Shorebird | \`${{ steps.meta.outputs.shorebird_version }}\` |"
+            echo "| Flutter | \`${{ steps.meta.outputs.flutter_version }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release artifact (short retention, private to workflow)
+        uses: actions/upload-artifact@v4
+        with:
+          name: exahub-release-${{ steps.meta.outputs.version }}-${{ inputs.artifact }}
+          retention-days: 7
+          path: |
+            ${{ steps.artifact.outputs.path }}
+            dist-meta/release-metadata.json
+
+      - name: Cleanup temporary signing credentials
+        if: always()
+        run: |
+          rm -f android/app/upload-keystore.jks android/key.properties

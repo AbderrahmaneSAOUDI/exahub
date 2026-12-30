@@ -9,6 +9,8 @@ import '../../../app/catalog_tiles.dart';
 import '../../../app/liquid_glass.dart';
 import '../../../app/theme.dart';
 import '../../admin/data/admin_auth_links.dart';
+import '../../updates/data/app_update_controller.dart';
+import '../../updates/presentation/update_header_button.dart';
 import '../data/catalog_service.dart';
 import '../models/catalog.dart';
 import 'admin_screen.dart';
@@ -19,10 +21,12 @@ class BrowseScreen extends StatefulWidget {
     super.key,
     this.catalogService,
     this.authLinkCoordinator,
+    this.updateController,
   });
 
   final CatalogService? catalogService;
   final AdminAuthLinkCoordinator? authLinkCoordinator;
+  final AppUpdateController? updateController;
 
   @override
   State<BrowseScreen> createState() => _BrowseScreenState();
@@ -31,6 +35,9 @@ class BrowseScreen extends StatefulWidget {
 class _BrowseScreenState extends State<BrowseScreen> {
   late final CatalogService _service =
       widget.catalogService ?? CatalogService();
+  late final AppUpdateController _updateController =
+      widget.updateController ?? AppUpdateController();
+  late final bool _ownsUpdateController = widget.updateController == null;
   late Future<Catalog> _catalog;
   int _titleTaps = 0;
   int _refreshTurns = 0;
@@ -39,6 +46,15 @@ class _BrowseScreenState extends State<BrowseScreen> {
   void initState() {
     super.initState();
     _catalog = _service.loadCachedCatalog();
+    if (_ownsUpdateController) {
+      unawaited(_updateController.initialize());
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_ownsUpdateController) _updateController.dispose();
+    super.dispose();
   }
 
   Future<Catalog> _loadWithMinSkeleton() async {
@@ -238,6 +254,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
               ),
               onPressed: _retry,
             ),
+            UpdateHeaderButton(controller: _updateController),
             LiquidGlassIconButton(
               icon: Icons.info_outline_rounded,
               tooltip: 'About ExaHub',

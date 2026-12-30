@@ -1,0 +1,325 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shorebird_code_push/shorebird_code_push.dart';
+
+/// Build-time configuration for Shorebird OTA updates.
+abstract final class UpdateTrackConfig {
+  /// Defaults to `stable`. May be overridden only at build time via
+  /// `--dart-define=SHOREBIRD_TRACK=staging` for controlled QA verification.
+  static const String configuredTrack = String.fromEnvironment(
+    'SHOREBIRD_TRACK',
+    defaultValue: 'stable',
+  );
+
+  /// Reflects `shorebird.yaml` where `auto_update` remains enabled (`true`) so
+  /// the native Shorebird engine can check `stable` and discover rollbacks even
+  /// if Dart code fails before rendering UI.
+  static const bool nativeAutoUpdateEnabled = true;
+
+  static bool isValidTrack(String value) {
+    final trimmed = value.trim();
+    return trimmed.isNotEmpty && trimmed.length <= 128;
+  }
+
+  static String normalizeTrack(String value) {
+    final trimmed = value.trim();
+    return isValidTrack(trimmed) ? trimmed : 'stable';
+  }
+}
+
+/// Runtime package metadata read from the host platform.
+class AppInfo {
+  const AppInfo({
+    required this.versionName,
+    required this.versionCode,
+    this.packageName = 'com.exahub.exahub',
+  });
+
+  final String versionName;
+  final String versionCode;
+  final String packageName;
+
+  bool get hasVersion => versionName.trim().isNotEmpty;
+}
+
+/// Abstraction for reading the installed application version and build code.
+abstract class AppInfoProvider {
+  Future<AppInfo> read();
+}
+
+/// Reads Android `PackageInfo` via a zero-dependency native `MethodChannel`.
+class MethodChannelAppInfoProvider implements AppInfoProvider {
+  const MethodChannelAppInfoProvider();
+
+  static const MethodChannel _channel = MethodChannel(
+    'com.exahub.exahub/app_info',
+  );
+
+  @override
+  Future<AppInfo> read() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>('getAppInfo');
+      if (raw == null) {
+        return const AppInfo(versionName: '', versionCode: '');
+      }
+      return AppInfo(
+        packageName: (raw['packageName'] as String?) ?? 'com.exahub.exahub',
+        versionName: (raw['versionName'] as String?) ?? '',
+        versionCode: (raw['versionCode'] as String?) ?? '',
+      );
+    } on MissingPluginException {
+      return const AppInfo(versionName: '', versionCode: '');
+    } on PlatformException {
+      return const AppInfo(versionName: '', versionCode: '');
+    } on Object {
+      return const AppInfo(versionName: '', versionCode: '');
+    }
+  }
+}
+
+/// Status returned when checking a track for updates.
+enum ProviderUpdateStatus { upToDate, outdated, restartRequired, unavailable }
+
+/// Categorized failures produced by [UpdateProvider] operations.
+enum UpdateFailureKind {
+  offline,
+  timeout,
+  downloadFailed,
+  installFailed,
+  noUpdate,
+  unknown,
+}
+
+/// Typed exception wrapping updater failures without exposing internals.
+class UpdateProviderException implements Exception {
+  const UpdateProviderException({required this.kind, required this.message});
+
+  final UpdateFailureKind kind;
+  final String message;
+
+  @override
+  String toString() => 'UpdateProviderException($kind): $message';
+}
+
+/// Mockable boundary around the official Shorebird updater SDK.
+abstract class UpdateProvider {
+  bool get isAvailable;
+
+  Future<int?> readCurrentPatchNumber();
+
+  Future<int?> readNextPatchNumber();
+
+  Future<ProviderUpdateStatus> checkForUpdate({required String track});
+
+  Future<void> update({required String track});
+}
+
+/// Production [UpdateProvider] backed by `package:shorebird_code_push`.
+class ShorebirdUpdateProvider implements UpdateProvider {
+  ShorebirdUpdateProvider({ShorebirdUpdater? updater})
+    : _updater = updater ?? ShorebirdUpdater();
+
+  final ShorebirdUpdater _updater;
+
+  @override
+  bool get isAvailable {
+    try {
+      return _updater.isAvailable;
+    } on Object {
+      return false;
+    }
+  }
+
+  UpdateTrack _toTrack(String track) {
+    final normalized = UpdateTrackConfig.normalizeTrack(track);
+    return switch (normalized) {
+      'stable' => UpdateTrack.stable,
+      'beta' => UpdateTrack.beta,
+      'staging' => UpdateTrack.staging,
+      _ => UpdateTrack(normalized),
+    };
+  }
+
+  @override
+  Future<int?> readCurrentPatchNumber() async {
+    if (!isAvailable) return null;
+    try {
+      final patch = await _updater.readCurrentPatch();
+      return patch?.number;
+    } on ReadPatchException {
+      return null;
+    } on Object {
+      return null;
+    }
+  }
+
+  @override
+  Future<int?> readNextPatchNumber() async {
+    if (!isAvailable) return null;
+    try {
+      final patch = await _updater.readNextPatch();
+      return patch?.number;
+    } on ReadPatchException {
+      return null;
+    } on Object {
+      return null;
+    }
+  }
+
+  @override
+  Future<ProviderUpdateStatus> checkForUpdate({required String track}) async {
+    if (!isAvailable) return ProviderUpdateStatus.unavailable;
+    try {
+      final status = await _updater.checkForUpdate(track: _toTrack(track));
+      return switch (status) {
+        UpdateStatus.upToDate => ProviderUpdateStatus.upToDate,
+        UpdateStatus.outdated => ProviderUpdateStatus.outdated,
+        UpdateStatus.restartRequired => ProviderUpdateStatus.restartRequired,
+        UpdateStatus.unavailable => ProviderUpdateStatus.unavailable,
+      };
+    } on SocketException {
+      throw const UpdateProviderException(
+        kind: UpdateFailureKind.offline,
+        message: 'No internet connection.',
+      );
+    } on TimeoutException {
+      throw const UpdateProviderException(
+        kind: UpdateFailureKind.timeout,
+        message: 'Update check timed out. Try again.',
+      );
+    } on UpdateException catch (error) {
+      throw _mapUpdateException(error);
+    } on Object {
+      throw const UpdateProviderException(
+        kind: UpdateFailureKind.unknown,
+        message: 'Unable to check for updates. Try again.',
+      );
+    }
+  }
+
+  @override
+  Future<void> update({required String track}) async {
+    if (!isAvailable) {
+      throw const UpdateProviderException(
+        kind: UpdateFailureKind.unknown,
+        message: 'Updates are unavailable in this build.',
+      );
+    }
+    try {
+      await _updater.update(track: _toTrack(track));
+    } on SocketException {
+      throw const UpdateProviderException(
+        kind: UpdateFailureKind.offline,
+        message: 'No internet connection.',
+      );
+    } on TimeoutException {
+      throw const UpdateProviderException(
+        kind: UpdateFailureKind.timeout,
+        message: 'Update download timed out. Try again.',
+      );
+    } on UpdateException catch (error) {
+      throw _mapUpdateException(error);
+    } on Object {
+      throw const UpdateProviderException(
+        kind: UpdateFailureKind.downloadFailed,
+        message: 'Could not download the update. Try again.',
+      );
+    }
+  }
+
+  UpdateProviderException _mapUpdateException(UpdateException error) {
+    final lower = error.message.toLowerCase();
+    final looksOffline =
+        lower.contains('failed host lookup') ||
+        lower.contains('network is unreachable') ||
+        lower.contains('connection refused') ||
+        lower.contains('connection reset') ||
+        lower.contains('no address associated') ||
+        lower.contains('dns');
+    if (looksOffline) {
+      return const UpdateProviderException(
+        kind: UpdateFailureKind.offline,
+        message: 'No internet connection.',
+      );
+    }
+    return switch (error.reason) {
+      UpdateFailureReason.noUpdate => const UpdateProviderException(
+        kind: UpdateFailureKind.noUpdate,
+        message: "You're up to date.",
+      ),
+      UpdateFailureReason.downloadFailed => const UpdateProviderException(
+        kind: UpdateFailureKind.downloadFailed,
+        message: 'Could not download the update. Try again.',
+      ),
+      UpdateFailureReason.installFailed => const UpdateProviderException(
+        kind: UpdateFailureKind.installFailed,
+        message: 'Could not apply the update. Try again.',
+      ),
+      UpdateFailureReason.unknown => const UpdateProviderException(
+        kind: UpdateFailureKind.unknown,
+        message: 'Unable to check for updates. Try again.',
+      ),
+    };
+  }
+}
+
+/// Persisted non-sensitive metadata from previous update checks.
+class PersistedUpdateMetadata {
+  const PersistedUpdateMetadata({this.lastCheckedAt, this.lastResult});
+
+  final DateTime? lastCheckedAt;
+  final String? lastResult;
+}
+
+/// Abstraction for persisting lightweight update check metadata.
+abstract class UpdateMetadataStore {
+  Future<PersistedUpdateMetadata> read();
+
+  Future<void> write({DateTime? lastCheckedAt, String? lastResult});
+}
+
+/// Reuses `FlutterSecureStorage` already bundled with ExaHub.
+class SecureStorageUpdateMetadataStore implements UpdateMetadataStore {
+  const SecureStorageUpdateMetadataStore({FlutterSecureStorage? storage})
+    : _storage = storage ?? const FlutterSecureStorage();
+
+  static const _lastCheckedKey = 'updates.lastCheckedAt';
+  static const _lastResultKey = 'updates.lastResult';
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<PersistedUpdateMetadata> read() async {
+    try {
+      final rawDate = await _storage.read(key: _lastCheckedKey);
+      final rawResult = await _storage.read(key: _lastResultKey);
+      final parsed = rawDate == null ? null : DateTime.tryParse(rawDate);
+      return PersistedUpdateMetadata(
+        lastCheckedAt: parsed?.toLocal(),
+        lastResult: rawResult,
+      );
+    } on Object {
+      return const PersistedUpdateMetadata();
+    }
+  }
+
+  @override
+  Future<void> write({DateTime? lastCheckedAt, String? lastResult}) async {
+    try {
+      if (lastCheckedAt != null) {
+        await _storage.write(
+          key: _lastCheckedKey,
+          value: lastCheckedAt.toUtc().toIso8601String(),
+        );
+      }
+      if (lastResult != null) {
+        await _storage.write(key: _lastResultKey, value: lastResult);
+      }
+    } on Object {
+      // Ignore storage errors so update operations stay non-fatal.
+    }
+  }
+}

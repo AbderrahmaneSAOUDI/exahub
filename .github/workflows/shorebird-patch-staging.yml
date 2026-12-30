@@ -1,0 +1,183 @@
+name: Shorebird Patch (Staging)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Target Shorebird base release version (e.g. 0.220.43+43)'
+        required: true
+        type: string
+      git_ref:
+        description: 'Git ref or commit SHA to patch from (defaults to main)'
+        required: false
+        default: 'main'
+        type: string
+      track:
+        description: 'Non-production track (stable is intentionally blocked here)'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - beta
+      description:
+        description: 'Short description for workflow summary'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'Validate patch compatibility without uploading'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shorebird-patch-${{ inputs.release_version }}
+  cancel-in-progress: false
+
+jobs:
+  patch-staging:
+    name: Build & Publish Patch to ${{ inputs.track }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Guard against accidental stable publication
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.track }}" = "stable" ]; then
+            echo "::error::Stable publication is forbidden in this workflow. Use shorebird-promote.yml after device verification."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.git_ref || github.sha }}
+
+      - name: Check SHOREBIRD_TOKEN secret
+        env:
+          HAS_SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_SHOREBIRD_TOKEN" != "true" ]; then
+            echo "::error::Missing required GitHub secret: SHOREBIRD_TOKEN"
+            exit 1
+          fi
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Shorebird & Flutter 3.50.4
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+          flutter-version: '3.50.4'
+
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/settings.gradle.kts', 'android/app/build.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Validate release exists
+        id: meta
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          set -euo pipefail
+          APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
+          SHOREBIRD_VER=$(shorebird --version | head -n1)
+          FLUTTER_VER=$(flutter --version | head -n1)
+          COMMIT_SHA=$(git rev-parse HEAD)
+
+          echo "app_id=$APP_ID" >> "$GITHUB_OUTPUT"
+          echo "shorebird_version=$SHOREBIRD_VER" >> "$GITHUB_OUTPUT"
+          echo "flutter_version=$FLUTTER_VER" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
+
+          MATCHES=$(shorebird releases list --app-id "$APP_ID" --json | awk '/^\{/{flag=1} flag' | jq -r --arg v "${{ inputs.release_version }}" '.data.releases // [] | map(select(.version == $v)) | length')
+          if [ "$MATCHES" = "0" ]; then
+            echo "::error::Release ${{ inputs.release_version }} does not exist in Shorebird app $APP_ID."
+            exit 1
+          fi
+
+      - name: Install dependencies & verify checks
+        run: |
+          set -euo pipefail
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze --no-fatal-infos --no-pub
+          flutter test --no-pub -r compact
+
+      - name: Prepare optional signing config if secrets exist
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+            chmod 600 android/app/upload-keystore.jks
+            cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=app/upload-keystore.jks
+          EOF
+            chmod 600 android/key.properties
+          fi
+
+      - name: Build & publish Shorebird staging patch
+        id: patch
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            EXTRA_ARGS+=(--dry-run)
+          fi
+          shorebird patch android \
+            --release-version="${{ inputs.release_version }}" \
+            --track="${{ inputs.track }}" \
+            --target-platform=android-arm64 \
+            "${EXTRA_ARGS[@]}"
+
+          shorebird patches list --app-id="${{ steps.meta.outputs.app_id }}" --release-version="${{ inputs.release_version }}" --json | awk '/^\{/{flag=1} flag' > /tmp/patches.json || echo '{"data":{"patches":[]}}' > /tmp/patches.json
+          LATEST_NUM=$(jq -r '(.data.patches // []) | map(.number) | max // "unknown"' /tmp/patches.json)
+          echo "patch_number=$LATEST_NUM" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Shorebird Staging Patch Result"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| App ID | \`${{ steps.meta.outputs.app_id }}\` |"
+            echo "| Base release | \`${{ inputs.release_version }}\` |"
+            echo "| Patch number | \`$LATEST_NUM\` |"
+            echo "| Track | \`${{ inputs.track }}\` |"
+            echo "| Dry run | \`${{ inputs.dry_run }}\` |"
+            echo "| Commit | \`${{ steps.meta.outputs.commit_sha }}\` |"
+            echo "| Description | ${{ inputs.description || '—' }} |"
+            echo "| Shorebird | \`${{ steps.meta.outputs.shorebird_version }}\` |"
+            echo "| Flutter | \`${{ steps.meta.outputs.flutter_version }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f /tmp/patches.json
+
+      - name: Cleanup temporary signing credentials
+        if: always()
+        run: |
+          rm -f android/app/upload-keystore.jks android/key.properties
