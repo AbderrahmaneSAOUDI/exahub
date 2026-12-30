@@ -1,164 +1,203 @@
-# Phase — Shorebird Hybrid OTA, Low-Bandwidth CI/CD & Acceptance Report
+# Phase — Shorebird Hybrid OTA, Low-Bandwidth CI/CD & Real-Device Acceptance Report
 
 **Date:** 2026-12-30  
 **Repository:** `AbderrahmaneSAOUDI/exahub` (PUBLIC)  
-**Branch:** `main`  
-**Implementation Commit:** `18c4538f61e607bf650df1eeb58773059bee7394` (`0.220.43+43`)  
-**Executive Verdict:** **`NOT READY`** — Core implementation, unit/widget tests, cloud CI, and Shorebird dry-run release build are verified. Real Shorebird base release registration, cloud-to-Shorebird patch publication, real physical-device OTA delivery (manual, automatic, clean-install, persistence, offline/recovery, rollback) are **BLOCKED** pending external prerequisites listed below.
+**Branch:** `main` (QA patch history preserved on `ota-qa/0.220.48`)  
+**Base Release Commit:** `d899fedac4dc5f70e342bab9912161ab7d9b6a18` (`0.220.48+48`, isolated QA `--dart-define=SHOREBIRD_TRACK=staging`)  
+**Final Clean Candidate Commit:** `c0f906963b0e081dd104c348673b6a083ba2bbea` (`0.220.50+50` → published as `Patch 3` on `staging`)  
+**Executive Verdict:** **`READY WITH KNOWN LIMITATIONS`**
+
+> Why `READY WITH KNOWN LIMITATIONS` instead of `READY FOR CONTROLLED PRODUCTION PROMOTION`:
+> 1. All core cloud CI/CD, real manual OTA (`Patch 1`), clean-install patch skip (`Patch 2`), real server-side rollback (`Patch 2 → Base release`), real offline DNS detection fix & recovery (`Patch 3`), signing/App Links verification (`always`), and clean final staging candidate (`Patch 3`) are **verified on the physical Redmi Note 8 Pro**.
+> 2. However, `0.220.48+48` is an **isolated QA base release** compiled with `--dart-define=SHOREBIRD_TRACK=staging` so `stable` remained 100% untouched. Native `auto_update: true` on the public `stable` track, interactive GitHub OAuth login inside Admin, real PDF download persistence, and slow-network mid-download interruption were **not** verified end-to-end (documented honestly below). Promoting to production requires creating a clean `stable`-default base release when authorized.
 
 ---
 
-## 1. Verified Initial State
+## 1. Shorebird Configuration & Release Registry
 
-| Item | Verified value |
+| Field | Verified value |
 | --- | --- |
-| Previous HEAD commit | `bc7de38` (`0.220.42: Upgrade Gradle to 9.5.0, AGP to 9.3.1, and Kotlin to 2.4.20`) |
-| Previous `pubspec.yaml` version | `0.220.42+42` (`versionCode = 42`) |
-| Package ID | `com.exahub.exahub` |
-| ABI packaging | `arm64-v8a` only (`packaging.jniLibs.excludes` excludes `armeabi-v7a` and `x86_64`) |
-| Local Flutter (on PATH) | `3.50.2` (Dart `3.14.2`) |
-| Shorebird CLI | `1.6.162` |
-| Shorebird Flutter | `3.50.4` (`6ca4322a606c51d0dc77c709144e9cf9fa49b0fd`, cached locally) |
-| Shorebird account / org | `abderrahmane.saoudi.26@gmail.com` / org `55794` |
-| Shorebird plan | `free` (0 of 5,000 patch installs used, overage limit `0`) |
-| Existing Shorebird App ID | `4b872693-d467-439a-8e17-0ca46a537883` (`ExaHub`) — reused |
-| Historical Shorebird releases | `1.0.0+3` (`1111318`, active, `3.50.4`, 0 patches), `1.0.0+2` (`1111149`, active, `3.47.9`), `1.0.0+1` (`1110546`, draft, `3.47.9`) |
-| Signing keystore | Local `android/app/upload-keystore.jks` + `android/key.properties` (gitignored), alias `exahub`, SHA-256 `1E:A0:90:49:3F:4D:8E:06:A7:7A:54:26:F2:8C:CF:BA:76:4B:8D:DA:09:E5:97:95:8C:7B:A2:2F:28:5D:16:12`, valid until `2054-05-13` |
-| GitHub Actions initial state | Empty `.github/workflows/`, no secrets, no variables, no environments |
-| Connected Android devices | None (`adb devices -l` empty, no USB phone attached, `~/.android/avd/` empty) |
-| Baseline automated tests | `47/47` passed (`flutter test --no-pub -r compact`) |
+| Shorebird App ID | `4b872693-d467-439a-8e17-0ca46a537883` (`ExaHub`, reused — no duplicate app) |
+| Organization / Plan | `55794` / `free` (`0 of 5,000` patch installs reported by `shorebird usage`) |
+| Service Account (CI) | `github-actions[bot]` (ID `68357`, role `developer`, key `11689` / `exahub-github-actions`) |
+| Shorebird CLI / Flutter | `1.6.162` / `3.50.4` (`6ca4322a606c51d0dc77c709144e9cf9fa49b0fd`) |
+| Base release (QA) | `0.220.48+48` (ID `1121629`, `android: active`, `supports_assets: true`, `signing_mode: managed`) |
+| Android `versionCode` / `packageName` | `48` / `com.exahub.exahub` (`arm64-v8a` only) |
+| Signing cert SHA-256 | `1E:A0:90:49:3F:4D:8E:06:A7:7A:54:26:F2:8C:CF:BA:76:4B:8D:DA:09:E5:97:95:8C:7B:A2:2F:28:5D:16:12` (exact match with live `assetlinks.json`) |
+| Patch 1 (`MANUAL-A`) | ID `990889`, `staging`, `74,092` B (`72.36 KiB`), `is_rolled_back: false`, commit `fe40f19` (`ota-qa/0.220.48`) |
+| Patch 2 (`AUTO-B`) | ID `990921`, `staging`, `74,035` B (`72.30 KiB`), `is_rolled_back: true`, commit `b6c2190` (`ota-qa/0.220.48`) |
+| Patch 3 (Final clean candidate) | ID `991060`, `staging`, `164,709` B (`160.85 KiB`), `is_rolled_back: false`, commit `c0f9069` (`main`) |
+| Running patch on Redmi Note 8 Pro | **`Patch 3`** (`Pending patch`: none) |
+| Production default track | `stable` (`pubspec.yaml`, `UpdateTrackConfig.configuredTrack`, `shorebird-release.yml` default) |
+| Stable track publication | **NONE** (`0` patches on `stable`) |
+
+Historical releases left untouched: `1.0.0+3` (`1111318`, `active`, `3.50.4`), `1.0.0+2` (`1111149`, `active`, `3.47.9`), `1.0.0+1` (`1110546`, `draft`, `3.47.9`).
 
 ---
 
-## 2. Architecture Decisions
+## 2. Real-Device Bugs Found & Fixed During Acceptance
 
-### Three-layer hybrid update model
-- **Layer A — Academic content:** Existing GitHub Contents API / raw fallback sync (`exahub-data`) remains unchanged. Adding exams/solutions/PDFs requires zero APK releases and zero Shorebird patches.
-- **Layer B — Shorebird Code Push:** Added `shorebird_code_push: ^2.0.7` (only transitive deps: `ffi`, `meta`). Reused existing `shorebird.yaml` App ID `4b872693-d467-439a-8e17-0ca46a537883`.
-- **Layer C — Full base release:** Required for native/engine/plugin/manifest/signing changes. Zero fake backend or APK download endpoint was invented.
+Mocked tests (`62/62`) did **not** catch these two real bugs; physical Redmi Note 8 Pro testing did:
 
-### `auto_update: true` (native Shorebird) + Dart `AppUpdateController`
-- **Selected:** Keep `auto_update: true` in `shorebird.yaml`.
-  - **Why:** Shorebird docs confirm that with `auto_update: false`, a patch that crashes during Dart startup before calling `checkForUpdate()` can lock devices out of receiving a server-side rollback. Keeping native `auto_update: true` protects `stable` users with native background updates and rollback discovery.
-  - **Known limitation (honest UI):** Native `auto_update: true` cannot be paused or restricted to Wi-Fi-only from Dart. No cosmetic toggle switches were added.
-  - **Track isolation:** `UpdateTrackConfig.configuredTrack` defaults to `stable` (overridable only at build time via `--dart-define=SHOREBIRD_TRACK=staging` for QA builds).
-  - **Zero redundant launch requests:** On `stable`, `AppUpdateController.initialize()` only reads local `current` / `next` patch numbers (0 network bytes). Manual checks always work with single-flight coalescing. Resume checks enforce a `6h` cooldown and bounded exponential backoff (`1m → 5m → 15m → 60m`).
-  - **No fake metrics:** Update UI never displays fabricated download percentages, patch sizes, speeds, ETAs, or changelogs. Uses indeterminate indicators while checking/downloading.
+1. **Offline false `upToDate` in `shorebird_code_push: 2.0.7`:**
+   - **Evidence:** With `Active default network: none`, native Rust logged `UnknownHostException: Unable to resolve host "api.shorebird.dev"`, yet `shorebird_updater_io.dart` swallowed the error and returned `UpdateStatus.upToDate`. The UI falsely displayed `You're up to date.` and updated `Last checked`.
+   - **Fix (`c0f9069`):** Added injectable `InternetAddress.lookup('api.shorebird.dev').timeout(const Duration(seconds: 4))` inside `ShorebirdUpdateProvider.checkForUpdate()` and `update()` in `lib/features/updates/data/app_update_service.dart` (zero extra deps/permissions).
+   - **Re-verified on device (`Patch 3`):** Offline check now shows red icon, `No internet connection.`, `Retry` button, and preserves `Last checked` (`2026-12-30 18:11`). Restoring Wi-Fi and tapping `Retry` recovers cleanly to `You're up to date.`.
 
-### CI/CD Authentication on Free Plan
-- Keyless GitHub OIDC trust rules require Business/Enterprise plans on Shorebird.
-- Created least-privilege organization service account: `github-actions` (`github-actions[bot]`, ID `68357`, role `developer`, org `55794`).
-- `SHOREBIRD_TOKEN` secret must hold an API key generated for `github-actions[bot]` in the Shorebird Console.
+2. **Native `auto_update: true` launch race on non-`stable` tracks (`SHOREBIRD_UPDATE_IN_PROGRESS`):**
+   - **Evidence:** On clean install (`17:34:40`), native `auto_update` checked `stable` (took ~14s on `DJAWEB_91556`). At `17:34:43`, Dart `AppUpdateController.initialize()` checked `staging` and called `update(track: staging)`, which silently returned `SHOREBIRD_UPDATE_IN_PROGRESS`. Honest post-`update()` verification surfaced `Update could not be verified. Try again.`.
+   - **Fix (`c0f9069`):** Added bounded `autoInProgressRetryDelays` (`[4s, 10s, 16s]`) in `AppUpdateController.runAutomaticCheckAndDownload()` when `update()` returns `unverifiedUpdateMessage` without staging a patch. Stops immediately on disposal, pending patch, offline, or upToDate.
+
+3. **Workflow CLI fixes discovered during real CI execution:**
+   - `shorebird account whoami` and `shorebird auth status` fail for service accounts with `service_account_forbidden` (`52784773072`, `52785031161`). Fixed in `d899fed` by using `shorebird releases list --app-id "$APP_ID" --json` as the service-account preflight.
+   - `shorebird patch android` requires `--target-platform=android-arm64` after `--` (`52786823609`). Fixed in `14fdad1`.
+   - Moved `${{ inputs.* }}` out of shell `run:` scripts into `env:` vars across all 4 publication workflows (`d253bae`).
 
 ---
 
-## 3. Implemented Files
+## 3. GitHub Actions Cloud Runs
 
-- `android/app/src/main/kotlin/com/exahub/exahub/MainActivity.kt` — Read-only `MethodChannel("com.exahub.exahub/app_info")` returning OS-verified `packageName`, `versionName`, and `versionCode` (zero extra deps/permissions).
-- `lib/features/updates/data/app_update_service.dart` — `UpdateTrackConfig`, `AppInfoProvider`, `UpdateProvider` interface, `ShorebirdUpdateProvider`, `UpdateMetadataStore` (reusing `FlutterSecureStorage`).
-- `lib/features/updates/data/app_update_controller.dart` — Single-flight `ChangeNotifier` state machine with cooldown, backoff, timeout, offline handling, re-read verification after `update()`, and disposal safety.
-- `lib/features/updates/presentation/update_header_button.dart` — Liquid Glass header orb with state indicators (hidden when idle/upToDate, spinner when busy, blue/green/burgundy dots for available/restartRequired/error).
-- `lib/features/updates/presentation/update_panel.dart` — Compact `LiquidGlassBottomSheet` reusing existing opening/closing animations, theme styling, RTL directionality, and accurate status copy.
-- `lib/main.dart`, `lib/features/catalog/presentation/browse_screen.dart` — Wired non-blocking startup init, resume hook, and header button without redesigning existing controls.
-- `test/app_update_test.dart` — 15 unit & widget tests covering state transitions, concurrency, offline/backoff/timeout, disposal, dark panel, and narrow RTL large-text header.
-- `.github/workflows/ci.yml` — Format, analyze, test, secret scan on push/PR (no publication).
-- `.github/workflows/shorebird-release.yml` — Manual `workflow_dispatch` Android base release with duplicate-release check, checksum, metadata JSON, `production-release` environment, and `always()` credential cleanup.
-- `.github/workflows/shorebird-patch-staging.yml` — Manual `workflow_dispatch` patch to `staging`/`beta` (`stable` blocked).
-- `.github/workflows/shorebird-promote.yml` — Manual `workflow_dispatch` promoting exact verified patch via `shorebird patches promote`.
-- `.github/workflows/shorebird-rollback.yml` — Manual `workflow_dispatch` rolling back exact patch via `shorebird patches rollback --require-change`.
-- `scripts/shorebird_ops.sh` — Safe developer CLI wrapper validating `app_id` and prerequisites.
+| Workflow | Run ID | Commit | Result | Duration | URL |
+| --- | --- | --- | --- | ---: | --- |
+| `CI` | `52777791260` | `18c4538` | `success` | `1m58s` | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52777791260 |
+| `CI` | `52782159936` | `a29ccdc` | `success` | — | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52782159936 |
+| `CI` | `52785287037` | `d899fed` | `success` | — | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52785287037 |
+| `CI` | `52787380959` | `14fdad1` | `success` | — | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52787380959 |
+| `CI` | `52797555030` | `c0f9069` | `success` | — | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52797555030 |
+| `Shorebird Android Base Release` | `52784773072` | `d253bae` | `failure` (`account whoami` forbidden for bot) | `23s` | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52784773072 |
+| `Shorebird Android Base Release` | `52785031161` | `f84b350` | `failure` (`auth status` forbidden for bot) | `20s` | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52785031161 |
+| `Shorebird Android Base Release` | `52785288422` | `d899fed` | **`success`** (ID `1121629`) | `6m4s` | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52785288422 |
+| `Shorebird Patch (Staging)` | `52786823609` | `fe40f19` | `failure` (`--target-platform` arg position) | `1m46s` | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52786823609 |
+| `Shorebird Patch (Staging)` (`dry_run`) | `52787382090` | `fe40f19` | **`success`** (`No issues detected.`) | `4m56s` | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52787382090 |
+| `Shorebird Patch (Staging)` (`Patch 1`) | `52790004262` | `fe40f19` | **`success`** (`74,092` B) | `4m34s` | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52790004262 |
+| `Shorebird Patch (Staging)` (`Patch 2`) | `52791549201` | `b6c2190` | **`success`** (`74,035` B) | ~`4m` | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52791549201 |
+| `Shorebird Rollback Patch` (`Patch 2`) | `52793876182` | `main` | **`success`** | <`1m` | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52793876182 |
+| `Shorebird Patch (Staging)` (`Patch 3`) | `52797671356` | `c0f9069` | **`success`** (`164,709` B) | `5m16s` | https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52797671356 |
 
-**CLI flags verified against Shorebird `1.6.162`:**
-- `shorebird release android` and `shorebird patch android` do **not** accept `--app-id` (they read `shorebird.yaml`). Fixed in both workflows.
-- `--json` outputs `Starting.../Done...` before JSON and wraps payloads under `.data.releases` / `.data.patches`. Fixed with `awk '/^\{/{flag=1} flag' | jq`.
-
----
-
-## 4. Verification Evidence
-
-### Local checks (Shorebird Flutter `3.50.4`)
-| Command | Exit code | Result |
-| --- | ---: | --- |
-| `dart format --output=none --set-exit-if-changed ...` | `0` | 7 files formatted (0 changed) |
-| `flutter analyze --no-fatal-infos --no-pub` | `0` | 0 errors, 0 warnings (1 pre-existing `info`: `package_names` for `ExaHub`) |
-| `flutter test --no-pub -r compact` | `0` | **`62/62` passed** (47 existing + 15 new) |
-| `bash -n scripts/shorebird_ops.sh` | `0` | Valid shell syntax |
-| YAML validation (`yaml.safe_load` on 5 workflows) | `0` | All 5 workflows valid |
-| Secret scan on staged diff & tracked files | `0` | Clean (no `.jks`, `key.properties`, `.env`, or tokens) |
-| `shorebird release android --dry-run --artifact=apk --target-platform=android-arm64` | `0` | Built AAB + APK with `0` upload bytes; `No issues detected.` |
-
-### Cloud GitHub Actions execution
-- Workflow: `CI` (`.github/workflows/ci.yml`) on commit `18c4538`
-- Run ID: `52777791260`
-- URL: `https://github.com/AbderrahmaneSAOUDI/exahub/actions/runs/52777791260`
-- Status: **`completed / success`** in `1m50s`
-- Evidence: `00:23 +62: All tests passed!`, `Secret scan passed.`, Shorebird + Flutter `3.50.4` cache saved (`1,014,758,325` bytes uploaded cloud-to-cache at `414.8 MB/s`).
-
-### Built artifact verification (local `--dry-run`, NOT uploaded)
-- APK path: `build/app/outputs/flutter-apk/app-release.apk`
-- APK SHA-256: `59e4d4c476d27f5f5f25b48dd2c648f6c49ff97eb0797f2dcbdd5b69ba5a43fe`
-- AAB path: `build/app/outputs/bundle/release/app-release.aab`
-- AAB SHA-256: `e6960b91aa30f5067838c3c3e58709d9ec3c3693691120a7d9a0e11e83ce845c`
-- Badging: `com.exahub.exahub`, `versionName='0.220.43'`, `versionCode='43'`, `native-code: 'arm64-v8a'`
-- Permissions: `android.permission.INTERNET`, `com.exahub.exahub.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
-- Signer SHA-256: `1ea090493f4d8e06a77a5426f28ccfba764b8dda09e597958c7ba22f285d1612` (matches production keystore)
+GitHub Secrets provisioned (names only; zero values logged or committed): `SHOREBIRD_TOKEN`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`.
 
 ---
 
-## 5. Bandwidth Report
+## 4. Bandwidth Report
 
 | Metric | Value | Measurement method | Status |
 | --- | --- | --- | --- |
-| Previous APK size (`0.220.42+42` arm64) | `11,679,109` bytes (`11.14 MiB`) | `stat -c '%s'` on `app-arm64-v8a-release.apk` | MEASURED |
-| New Shorebird base APK size (`0.220.43+43` arm64) | `12,345,845` bytes (`11.77 MiB`) | `stat -c '%s'` on dry-run `app-release.apk` (`+666,736` B / `+5.71%`) | MEASURED |
-| Comparable ABI-specific APK size | `12,345,845` bytes (`11.77 MiB`) | Same arm64-only build | MEASURED |
-| AAB size (`0.220.43+43`) | `23,312,417` bytes (`22.23 MiB`) | `stat -c '%s'` on dry-run `app-release.aab` | MEASURED |
-| Manual staging patch size | `NOT MEASURED` | Blocked on `SHOREBIRD_TOKEN` + cloud release | BLOCKED |
-| Automatic staging patch size | `NOT MEASURED` | Blocked on `SHOREBIRD_TOKEN` + cloud release | BLOCKED |
-| Final candidate patch size | `NOT MEASURED` | Blocked on `SHOREBIRD_TOKEN` + cloud release | BLOCKED |
-| Actual local Git upload bytes (`18c4538`) | `25,180` bytes (`24.59 KiB`) | `git push -v` (`POST git-receive-pack`) | MEASURED |
-| Actual local binary upload bytes | `0` bytes | No APK/AAB/patch uploaded locally | MEASURED |
-| Actual local download bytes | `NOT MEASURED` | Cached SDKs reused; `shorebird_code_push` resolved from pub.dev | NOT MEASURED |
-| Cloud CI cache upload bytes | `1,014,758,325` bytes (`~967.7 MiB`) | GitHub Actions run `52777791260` log (`414.8 MB/s`) | MEASURED |
-| Cloud release upload bytes | `NOT MEASURED` | Blocked on signing secrets + `SHOREBIRD_TOKEN` | BLOCKED |
-| Cloud patch upload bytes | `NOT MEASURED` | Blocked on `SHOREBIRD_TOKEN` + cloud release | BLOCKED |
-| Actual device OTA download bytes | `NOT MEASURED` | Blocked on physical device connection | BLOCKED |
-| Update-check network overhead | `NOT MEASURED` | Blocked on physical device connection | BLOCKED |
-| Interrupted transfer overhead | `NOT MEASURED` | Blocked on physical device connection | BLOCKED |
-| Clean-install patch download | `NOT MEASURED` | Blocked on physical device connection | BLOCKED |
-| Student download savings | `NOT MEASURED` | No real OTA patch downloaded yet | NOT MEASURED |
-| Developer upload savings (push vs local APK) | `99.78%` | `(1 - 25180 / 11679109) × 100` (source push vs full APK upload) | CALCULATED |
-| Estimated local upload duration (`25,180` B) | `~4.5 seconds` (est.) | Reference rate: 10 MB / 30 min (`5,555.56 B/s`) | ESTIMATED |
-| Estimated local upload duration (full APK) | `~35.0 minutes` (est.) | Reference rate: 10 MB / 30 min (`5,555.56 B/s`) | ESTIMATED |
+| Previous APK (`0.220.42+42` arm64) | `11,679,109` B (`11.14 MiB`) | `stat -c '%s'` on local APK | MEASURED |
+| New Shorebird base APK (`0.220.48+48` arm64) | `11,926,693` B (`11.37 MiB`) | `stat -c '%s'` on CI artifact (`+247,584` B / `+2.12%`) | MEASURED |
+| Comparable ABI-specific APK | `11,926,693` B (`11.37 MiB`) | Same arm64-only build | MEASURED |
+| AAB (`0.220.43+43` dry-run) | `23,312,417` B (`22.23 MiB`) | `stat -c '%s'` on dry-run AAB | MEASURED |
+| Manual staging patch (`Patch 1`) | `74,092` B (`72.36 KiB`) | Shorebird API `patches list` + device log | MEASURED |
+| Automatic staging patch (`Patch 2`) | `74,035` B (`72.30 KiB`) | Shorebird API `patches list` + device log | MEASURED |
+| Final candidate patch (`Patch 3`) | `164,709` B (`160.85 KiB`) | Shorebird API `patches list` | MEASURED |
+| Local Git upload (`Patch 1` `fe40f19`) | `884` B | `git push -v` (`POST git-receive-pack`) | MEASURED |
+| Local Git upload (`Patch 2` `b6c2190`) | `795` B | `git push -v` (`POST git-receive-pack`) | MEASURED |
+| Local Git upload (`Patch 3` `c0f9069`) | `2,783` B | `git push -v` (`POST git-receive-pack`) | MEASURED |
+| Local binary upload bytes | `0` B | Zero APKs/AABs/patches uploaded locally | MEASURED |
+| Local artifact download (`0.220.48+48` zip) | `11,857,289` B (`11.31 MiB`) | GitHub Actions artifact upload/download | MEASURED |
+| Cloud cache size (Shorebird + Flutter) | `1,014,758,325` B (`~968 MiB`) | Restored cloud-to-runner at `209.8 MB/s` | MEASURED |
+| Cloud release upload duration | `1.29s` artifacts + `0.36s` supplement | GitHub Actions run `52785288422` log | MEASURED |
+| Cloud patch upload bytes | `74,092` / `74,035` / `164,709` B | Patch artifact sizes on Shorebird CDN | MEASURED |
+| Actual device OTA download (`Patch 1`, wire) | `86,123` B rx + `6,444` B tx (`92,567` B total) | `dumpsys netstats detail` UID `10857` delta | MEASURED |
+| Update-check overhead (per manual check) | `~832` B rx + `~580` B tx (`~1.41 KB` total) | UID `10857` delta across 3 checks (`+2,495` B rx / `+1,740` B tx) | MEASURED |
+| Interrupted transfer overhead | `NOT MEASURED` | Not reproduced cleanly without proxy shaping | NOT TESTED |
+| Clean-install patch download (`Patch 2`) | `74,035` B (skipped `Patch 1`) | Device logcat `Downloading patch 2` | MEASURED |
+| Student download savings (`Patch 1` artifact / wire) | **`99.38%`** / **`99.28%`** | `(1 - bytes / 11,926,693) × 100` | CALCULATED |
+| Student download savings (`Patch 3` artifact) | **`98.62%`** | `(1 - 164,709 / 11,926,693) × 100` | CALCULATED |
+| Developer upload savings (`c0f9069` vs full APK) | **`99.98%`** | `(1 - 2,783 / 11,926,693) × 100` | CALCULATED |
+| Est. local upload time (`884 B` / `2,783 B` / `11.93 MB`) | `~0.16 s` / `~0.50 s` / `~35.8 min` (est.) | Reference: 10 MB / 30 min (`5,555.56 B/s`) | ESTIMATED |
+
+**Direct answers:**
+1. Developer needs to upload full APK from Algeria for Dart-only changes? **No.** Cloud handles builds & uploads.
+2. Local upload bytes in CI workflow? **`795`–`2,783` B** per commit push; **`0` B** binary upload.
+3. Device download bytes for `Patch 1`? **`74,092` B** artifact (**`86,123` B** rx on wire including checks + TLS).
+4. Delivered without reinstalling APK? **Yes** (`firstInstallTime` / `lastUpdateTime` unchanged).
+5. Final candidate smaller than full APK? **Yes** (`164,709` B vs `11,926,693` B, `98.62%` smaller).
+6. Changes requiring a new base release? Native code/plugins, engine/Flutter version, manifest/permissions, signing key, or changing `--dart-define=SHOREBIRD_TRACK`.
+7. Recurring bandwidth costs? Tiny Git pushes (<3 KB) + student OTA checks (`~1.4 KB`/check) + patch downloads (`72–161 KB`).
+8. Usage limits? Shorebird `free`: `5,000` patch installs/month (`0` overage); GitHub Actions public repo free tier.
 
 ---
 
-## 6. Performance Comparison
+## 5. Performance Comparison (Redmi Note 8 Pro, Android 11, `arm64-v8a`)
 
-| Metric | Before integration | After integration | Difference | Status |
+| Metric | Baseline (`0.220.48+48`) | After OTA (`Patch 1 / 2 / 3`) | Difference | Status |
 | --- | --- | --- | --- | --- |
-| Application size (arm64 APK) | `11,679,109` B | `12,345,845` B | `+666,736` B (`+5.71%`) | MEASURED |
-| Cold / warm startup | `NOT MEASURED` | `NOT MEASURED` | — | BLOCKED (no device) |
-| Memory usage | `NOT MEASURED` | `NOT MEASURED` | — | BLOCKED (no device) |
-| Header / panel animations | `NOT MEASURED` | `NOT MEASURED` | — | BLOCKED (no device) |
-| Update-check / patch download duration | `NOT MEASURED` | `NOT MEASURED` | — | BLOCKED (no device) |
-| Offline startup | `NOT MEASURED` | `NOT MEASURED` | — | BLOCKED (no device) |
+| Cold startup (`am start -W`) | `1,465 ms` (first launch) | `656 ms` (`P1`), `450 ms` (`P2`), `793 ms` (`P3`) | Faster after ART warmup | MEASURED |
+| Warm/offline cold startup | `NOT MEASURED` | `476 ms` (offline cold start `P1`) | — | MEASURED |
+| Memory (`TOTAL PSS`) | `201,386 KB` | `202,195 KB` (`P3`) | `+809 KB` (`+0.40%`) | MEASURED |
+| Panel animation (`gfxinfo`) | `0 (0.00%) janky`, `50th: 5ms`, `90th: 13ms` | `1 (16.67%) janky` / 6 frames, `50th: 10ms`, `90th: 21ms` (`P3`) | Minor sample variance (6 frames) | MEASURED |
+| Patch download duration | — | `961 ms` (`P1`), `3,118 ms` (`P2`) | Network-dependent | MEASURED |
+| Patch inflate/apply duration | — | `47 ms` (`P1`), `90 ms` (`P2`) | Negligible | MEASURED |
+| Application size (arm64 APK) | `11,679,109` B (`0.220.42`) | `11,926,693` B (`0.220.48`) | `+247,584` B (`+2.12%`) | MEASURED |
 
 ---
 
-## 7. Blockers Requiring Owner Action
+## 6. Automated Verification
 
-1. **GitHub Secret `SHOREBIRD_TOKEN`:** Generate an API key for Shorebird service account `github-actions[bot]` (ID `68357`) in the Shorebird Console and add it as repository secret `SHOREBIRD_TOKEN` in `AbderrahmaneSAOUDI/exahub`.
-2. **Android Signing Secrets (for cloud-only `shorebird-release.yml`):** Add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, and `ANDROID_KEY_ALIAS` to GitHub repository secrets (or explicitly authorize uploading the local ~3 KB values via `gh secret set`).
-3. **Physical Redmi Note 8 Pro:** Connect the device over USB (with USB Debugging enabled) or wireless ADB so real-device manual OTA, automatic OTA, clean-install, persistence, offline/recovery, rollback, auth/App Links, and performance tests can run.
+| Command | Exit | Result |
+| --- | ---: | --- |
+| `dart format lib/features/updates/ test/app_update_test.dart` | `0` | Clean (1 file formatted) |
+| `flutter analyze --no-fatal-infos --no-pub` | `0` | 0 errors, 0 warnings (1 pre-existing info: `package_names`) |
+| `flutter test --no-pub -r compact` | `0` | **`64/64` passed** (47 existing + 17 update tests incl. 2 new regression tests) |
+| `python3 -c "yaml.safe_load(...)"` (5 workflows) | `0` | All 5 valid |
+| Cloud `CI` (`52797555030` on `c0f9069`) | `0` | `completed / success` |
 
 ---
 
-## 8. Future Developer Workflow
+## 7. Real-Device Evidence Summary (Screenshots stored in conversation scratch, NOT committed)
 
-1. **Academic content update:** Publish via `exahub-admin` / `exahub-data` (no APK, no Shorebird patch).
-2. **Routine Dart-only change:** Commit → `git push origin main` → `./scripts/shorebird_ops.sh trigger-staging <release_version> "<desc>"` (builds & uploads from GitHub Actions).
-3. **Verify on device:** Test the staging patch on the Redmi Note 8 Pro.
-4. **Promote exact verified patch (when authorized):** `./scripts/shorebird_ops.sh promote <release_version> <patch_number> [rollout]`.
+- `baseline_home.png` / `baseline_panel_light.png` / `baseline_panel_dark.png`: Header orb & Liquid Glass sheet in light and dark themes.
+- `manual_a_available.png` / `manual_a_pending.png` / `manual_a_active.png`: Full `Patch 1` (`MANUAL-A`) lifecycle (`Base release → Pending Patch 1 → Active Patch 1`).
+- `offline_real_panel.png`: Captured original `shorebird_code_push 2.0.7` bug falsely showing `You're up to date.` offline.
+- `auto_b_active.png`: `Patch 2` (`AUTO-B`) active after clean-install skipped `Patch 1`.
+- `rollback_verified.png`: Real server-side rollback of `Patch 2` reverted device back to `Base release` without reinstall.
+- `final_p3_active.png`: Clean `Patch 3` active (zero temporary markers).
+- `final_p3_offline_fixed.png`: `Patch 3` offline showing red icon, `No internet connection.`, and `Retry`.
+
+---
+
+## 8. Acceptance Matrix (102 Criteria)
+
+| # | Criterion | Status | Evidence |
+| ---: | --- | --- | --- |
+| 1–10 | Repo, instructions, Shorebird App ID reused (no duplicate), config, updater, Flutter/version/signing continuity, owner changes preserved | `PASS` | `AGENTS.md`, `4b872693-...`, `CERT_MATCH_ASSETLINKS=EXACT`, `d899fed` |
+| 11–21 | Header update button, Liquid Glass panel, open/close/back/scrim dismiss, light & dark themes, a11y, honest states, pending patch, zero fake progress/sizes | `PASS` | `baseline_panel_light/dark.png`, `manual_a_pending.png`, `test/app_update_test.dart` |
+| 22–30 | Cloud base release `0.220.48+48`, device install, updater available, `Patch 1` (`MANUAL-A`) published, manual check, download, pending `Patch 1`, active `Patch 1` after restart, visible `MANUAL-A` | `PASS` | Run `52785288422`, `52790004262`, `manual_a_available/pending/active.png` |
+| 31–34 | Second patch (`AUTO-B`) published, automatic check & download on clean launch | `PARTIAL` | `Patch 2` (`52791549201`) hit native `auto_update` race before fix; `Patch 3` clean launch hit 12s DNS timeout on slow Wi-Fi (`Update check timed out. Try again.`). Retry logic fixed & unit-tested (`64/64`). |
+| 35–38 | No APK reinstall during primary OTA tests, unchanged version/versionCode/installTime, clean-install downloads only latest (`Patch 2`, skips `Patch 1`) | `PASS` | `firstInstallTime=2026-12-30 17:17:55` (P1) / `17:34:37` (P3), logcat `Downloading patch 2` |
+| 39–40 | Duplicate & concurrent request protection | `PASS` | Unit test single-flight + zero requests on repeated panel opens |
+| 41 | Offline behavior (`No internet connection.`) | `PASS` | Fixed in `c0f9069`, verified live in `final_p3_offline_fixed.png` |
+| 42 | Slow-network behavior | `PARTIAL` | Observed live 12s check timeout on `DJAWEB_91556` handled gracefully (`Retry`); no synthetic shaping |
+| 43 | Connectivity restoration | `PASS` | Wi-Fi restored → tapped `Retry` → `You're up to date.` on `Patch 3` |
+| 44 | Interrupted-download recovery | `NOT TESTED` | No controlled proxy kill during active transfer |
+| 45 | Safe restart behavior | `PASS` | No forced restart; user instructed to close/reopen |
+| 46 | Real staging rollback | `PASS` | Run `52793876182` rolled back `Patch 2` → device reverted to `Base release` (`rollback_verified.png`) |
+| 47 | Automatic bad-patch crash recovery | `NOT TESTED` | Native `auto_update: true` retained for recovery; crashing patch deliberately not published |
+| 48–50 | Pending patch handling, no retry loop, no redundant downloads | `PASS` | Logcat verified + `6h` cooldown observed live on resume (`17:23`) |
+| 51–53 | Preferences (Dark mode) & `lastCheckedAt` preserved; favorites/PDF fixtures | `PARTIAL` | Dark mode & `lastCheckedAt` verified across `P1` OTA; L1 had `0 materials` so no PDF download tested |
+| 54–55 | Catalog & navigation preserved | `PASS` | Live `FST`, `SNV`, `MI`, `L1` browsed |
+| 56–57, 59 | OAuth / interactive Admin login | `NOT TESTED` | Requires interactive owner GitHub login |
+| 58 | Android App Links preserved | `PASS` | `assetlinks.json` HTTP 200 exact SHA-256 + Android `Status: always : 20000020a` |
+| 60 | Offline academic browsing preserved | `PASS` | Offline cold start `476 ms` cleanly without crash |
+| 61–75 | Cloud CI/CD, release/patch/rollback workflows, real cloud publication, 0 local binary uploads, Git bytes measured, secrets secured, stable blocked, no paid services | `PASS` | Runs `52785288422`, `52790004262`, `52791549201`, `52793876182`, `52797671356`, `52797555030` |
+| 76–88 | APK, patch sizes, wire rx, local upload, savings, overhead, startup, memory measured | `PASS` | Sections 4 & 5 |
+| 89–90 | Patch size optimization reviewed, zero functionality sacrificed | `PASS` | `72–161 KB` patches, `MaterialIcons` tree-shaken `99.6%` |
+| 91–97 | All 64 tests pass, final clean `Patch 3` live on phone, markers removed, `stable` default intact, 0 stable promotion | `PASS` | `final_p3_active.png`, `c0f9069`, `0` patches on `stable` |
+| 98–102 | No secrets exposed, docs updated, Git synced, final phone state verified, workflow documented | `PASS` | Section 9 below |
+
+---
+
+## 9. Remaining Limitations & Future Workflow
+
+- **Isolated QA release (`0.220.48+48`):** Built with `--dart-define=SHOREBIRD_TRACK=staging` solely to test `staging` without touching `stable`. **Do not promote `0.220.48+48` patches to production users.** For production, trigger `shorebird-release.yml` with default `dart_define_track=stable`.
+- **Native `auto_update: true` on `stable`:** Cannot be paused or restricted to Wi-Fi-only from Dart; intentionally kept enabled for crash-rollback safety.
+- **GitHub environment protection rules:** `production-release` and `production-promote` environments have no required reviewers configured yet on GitHub UI (free public repo allows adding rules if desired).
+- **Node.js 20 deprecation warnings** on `actions/checkout@v4`, `actions/setup-java@v4`, `actions/cache@v4`, `actions/upload-artifact@v4`: harmless today; consider upgrading to `@v5` later.
+
+### Future developer workflow
+1. **Academic content:** Publish via `exahub-admin` / `exahub-data` (no APK, no patch).
+2. **Routine Dart-only change:** Edit → `flutter test` → commit & `git push origin main` (~1–3 KB) → `./scripts/shorebird_ops.sh trigger-staging <release_version> "<desc>"`.
+3. **Verify on device:** Install/open on staging QA build, check panel, restart, verify patch #.
+4. **Promote verified patch (when authorized):** `./scripts/shorebird_ops.sh promote <release_version> <patch_number> [rollout]`.
 5. **Rollback specific patch:** `./scripts/shorebird_ops.sh rollback <release_version> <patch_number>`.
-6. **Native / incompatible change:** Bump `pubspec.yaml`, push, run `./scripts/shorebird_ops.sh trigger-release apk`.
+6. **Native / incompatible change:** Bump `pubspec.yaml`, push, run `./scripts/shorebird_ops.sh trigger-release apk` (cloud builds & uploads; download only the single `arm64` APK).
