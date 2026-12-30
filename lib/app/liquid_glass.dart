@@ -200,7 +200,7 @@ class LiquidGlassMaterial {
               offset: const Offset(0, -2),
             ),
           ],
-          blurSigma: 12,
+          blurSigma: 24,
           borderWidth: 1.1,
           sheenHeightFraction: 0.28,
         ),
@@ -235,7 +235,7 @@ class LiquidGlassMaterial {
               offset: const Offset(0, -8),
             ),
           ],
-          blurSigma: 12,
+          blurSigma: 22,
           borderWidth: 0.95,
           sheenHeightFraction: 0.22,
         ),
@@ -276,7 +276,7 @@ class LiquidGlassMaterial {
               offset: const Offset(0, 1.5),
             ),
           ],
-          blurSigma: 0,
+          blurSigma: 16,
           borderWidth: 1.1,
           sheenHeightFraction: 0.46,
         ),
@@ -311,7 +311,7 @@ class LiquidGlassMaterial {
               offset: const Offset(0, 5),
             ),
           ],
-          blurSigma: 0,
+          blurSigma: 14,
           borderWidth: 0.9,
           sheenHeightFraction: 0.42,
         ),
@@ -351,7 +351,7 @@ class LiquidGlassMaterial {
             offset: const Offset(0, 1.5),
           ),
         ],
-        blurSigma: 0,
+        blurSigma: 12,
         borderWidth: 1.05,
         sheenHeightFraction: 0.46,
       ),
@@ -385,7 +385,7 @@ class LiquidGlassMaterial {
             offset: const Offset(0, 4),
           ),
         ],
-        blurSigma: 0,
+        blurSigma: 10,
         borderWidth: 0.85,
         sheenHeightFraction: 0.44,
       ),
@@ -419,7 +419,7 @@ class LiquidGlassMaterial {
             offset: const Offset(0, 3),
           ),
         ],
-        blurSigma: 0,
+        blurSigma: 12,
         borderWidth: 1.0,
         sheenHeightFraction: 0.30,
       ),
@@ -452,7 +452,7 @@ class LiquidGlassMaterial {
             offset: const Offset(0, 3),
           ),
         ],
-        blurSigma: 0,
+        blurSigma: 10,
         borderWidth: 0.85,
         sheenHeightFraction: 0.32,
       ),
@@ -493,7 +493,7 @@ class LiquidGlassMaterial {
               offset: const Offset(0, 1),
             ),
           ],
-          blurSigma: 0,
+          blurSigma: 14,
           borderWidth: 1.05,
           sheenHeightFraction: 0.42,
         ),
@@ -528,7 +528,7 @@ class LiquidGlassMaterial {
               offset: const Offset(0, 5),
             ),
           ],
-          blurSigma: 0,
+          blurSigma: 12,
           borderWidth: 0.85,
           sheenHeightFraction: 0.36,
         ),
@@ -1835,7 +1835,6 @@ class LiquidGlassSegmentedControl<T> extends StatelessWidget {
     return LiquidGlassSurface(
       variant: LiquidGlassVariant.control,
       radius: ExaRadii.pill,
-      blurSigma: 0,
       child: SizedBox(
         height: height,
         child: LayoutBuilder(
@@ -2222,7 +2221,7 @@ Future<T?> showLiquidGlassPopupMenu<T>({
               child: LiquidGlassSurface(
                 variant: LiquidGlassVariant.control,
                 radius: ExaRadii.menu,
-                blurSigma: 10,
+                blurSigma: 20,
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: SingleChildScrollView(
                   child: Column(
@@ -2365,7 +2364,6 @@ class LiquidGlassBottomSheet extends StatelessWidget {
       borderRadius: const BorderRadius.vertical(
         top: Radius.circular(ExaRadii.sheet),
       ),
-      blurSigma: 12,
       customFillGradient: fillGradient,
       child: SafeArea(
         top: false,
@@ -2466,7 +2464,6 @@ class LiquidGlassDialog extends StatelessWidget {
         child: LiquidGlassSurface(
           variant: LiquidGlassVariant.dialog,
           radius: ExaRadii.dialog,
-          blurSigma: 12,
           padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2517,7 +2514,7 @@ void showLiquidGlassSnackBar(
         content: LiquidGlassSurface(
           variant: LiquidGlassVariant.control,
           radius: ExaRadii.card,
-          blurSigma: 10,
+          blurSigma: 18,
           customBorderGradient: isError
               ? LinearGradient(
                   colors: [
