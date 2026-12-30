@@ -1,11 +1,93 @@
+import 'dart:typed_data';
+
 import 'package:ExaHub/app/liquid_glass.dart';
 import 'package:ExaHub/app/theme.dart';
+import 'package:ExaHub/features/admin/data/admin_api_client.dart';
 import 'package:ExaHub/features/catalog/data/catalog_service.dart';
 import 'package:ExaHub/features/catalog/models/catalog.dart';
 import 'package:ExaHub/features/catalog/presentation/admin_screen.dart';
 import 'package:ExaHub/features/catalog/presentation/browse_screen.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _FakeAdminApiClient extends AdminApiClient {
+  _FakeAdminApiClient({this.session, this.snapshot});
+
+  AdminSession? session;
+  AdminCatalogSnapshot? snapshot;
+  bool published = false;
+  String? lastCreatedEntity;
+  String? lastCreatedName;
+
+  @override
+  AdminSession? get currentSession => session;
+
+  @override
+  Future<AdminSession?> restoreSession() async => session;
+
+  @override
+  Future<Uri> buildMobileAuthorizeUrl() async => Uri.parse(
+    '$adminBaseUrl/auth/mobile?state=${'s' * 43}&code_challenge=${'c' * 43}',
+  );
+
+  @override
+  Future<AdminSession> handleAuthCallback(Uri uri) async {
+    session = const AdminSession(
+      token: 'fake-bearer',
+      id: 66388015,
+      login: 'test-admin',
+      expiresAtEpochSeconds: 2000000000,
+    );
+    return session!;
+  }
+
+  @override
+  Future<void> signOut() async {
+    session = null;
+  }
+
+  @override
+  Future<AdminCatalogSnapshot> fetchCatalog() async =>
+      snapshot ??
+      const AdminCatalogSnapshot(
+        commitSha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        catalog: Catalog(faculties: []),
+      );
+
+  @override
+  Future<String> createStructure({
+    required AdminStructureEntity entity,
+    required List<String> parentIds,
+    required String id,
+    required String name,
+    required String expectedCommitSha,
+  }) async {
+    lastCreatedEntity = entity.wireName;
+    lastCreatedName = name;
+    return 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  }
+
+  @override
+  Future<String> publishPdf({
+    required String facultyId,
+    required String departmentId,
+    required String yearId,
+    required String semesterId,
+    required String moduleId,
+    required String category,
+    required String academicYear,
+    required String title,
+    required Uint8List bytes,
+    String role = 'document',
+    String? relatedExamId,
+    bool replacePlaceholder = false,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    published = true;
+    onProgress?.call(bytes.length, bytes.length);
+    return 'cccccccccccccccccccccccccccccccccccccccc';
+  }
+}
 
 void main() {
   testWidgets('LiquidGlassSegmentedControl changes selected option', (
@@ -77,14 +159,16 @@ void main() {
     expect(find.text('No materials in this category.'), findsOneWidget);
   });
 
-  testWidgets('Admin offers the authenticated web dashboard safely', (
+  testWidgets('Admin shows in-app sign-in and opens PKCE browser auth', (
     tester,
   ) async {
+    final api = _FakeAdminApiClient();
     Uri? launchedUri;
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(Brightness.dark),
         home: AdminScreen(
+          apiClient: api,
           launchDashboard: (uri) async {
             launchedUri = uri;
             return true;
@@ -94,12 +178,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Open ExaHub Admin in browser'), findsOneWidget);
-    expect(
-      find.textContaining('This app does not ask for a GitHub token.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Open ExaHub Admin in browser'));
+    expect(find.text('In-app Admin panel'), findsOneWidget);
+    expect(find.text('Sign in with GitHub'), findsOneWidget);
+    expect(find.textContaining('No personal access token'), findsOneWidget);
+
+    await tester.tap(find.text('Sign in with GitHub'));
+    await tester.pumpAndSettle();
+    expect(launchedUri?.path, '/exahub-admin/auth/mobile');
+
+    await tester.tap(find.text('Open web dashboard'));
     await tester.pumpAndSettle();
     expect(launchedUri, exaHubAdminDashboardUri);
   });
@@ -107,19 +194,131 @@ void main() {
   testWidgets('Admin reports when the system browser cannot open', (
     tester,
   ) async {
+    final api = _FakeAdminApiClient();
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(Brightness.dark),
-        home: AdminScreen(launchDashboard: (_) async => false),
+        home: AdminScreen(
+          apiClient: api,
+          launchDashboard: (_) async => false,
+        ),
       ),
     );
-    await tester.tap(find.text('Open ExaHub Admin in browser'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open web dashboard'));
     await tester.pumpAndSettle();
 
     expect(
       find.text('Could not open ExaHub Admin. Try again.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('Signed-in Admin supports Quick Add and Manage CRUD tabs', (
+    tester,
+  ) async {
+    final api = _FakeAdminApiClient(
+      session: const AdminSession(
+        token: 'tok',
+        id: 66388015,
+        login: 'admin-user',
+        expiresAtEpochSeconds: 2000000000,
+      ),
+      snapshot: const AdminCatalogSnapshot(
+        commitSha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        catalog: Catalog(
+          faculties: [
+            Faculty(
+              id: 'fst',
+              name: 'FST',
+              departments: [
+                Department(
+                  id: 'mi',
+                  name: 'MI',
+                  years: [
+                    YearLevel(
+                      id: 'l1',
+                      name: 'First year',
+                      semesters: [
+                        Semester(
+                          id: 's1',
+                          name: 'S1',
+                          modules: [
+                            Module(
+                              id: 'algo',
+                              name: 'Algorithms',
+                              exams: [
+                                ExamItem(
+                                  id: 'e1',
+                                  title: 'Algo Cours 1',
+                                  academicYear: '2025-2026',
+                                  category: 'Cours',
+                                  pdfUrl: 'https://example.invalid/e1.pdf',
+                                  sizeKb: 25,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+
+    tester.view.physicalSize = const Size(420, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: AdminScreen(
+          apiClient: api,
+          pickPdf: () async => PickedAdminPdf(
+            name: 'Lecture_2.pdf',
+            bytes: Uint8List.fromList('%PDF-1.4\n%%EOF'.codeUnits),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('@admin-user'), findsOneWidget);
+    expect(find.text('Quick Add'), findsOneWidget);
+    expect(find.text('Manage'), findsOneWidget);
+
+    // Quick Add flow: pick PDF auto-fills title and publishes cleanly.
+    final pickButton = find.text('Pick PDF (max 4 MB)');
+    await tester.tap(pickButton);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Lecture_2.pdf'), findsOneWidget);
+
+    final publishButton = find.text('Publish Material');
+    await tester.tap(publishButton);
+    await tester.pumpAndSettle();
+    expect(api.published, isTrue);
+
+    // Switch to Manage tab and drill down to Materials.
+    await tester.tap(find.text('Manage'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('FST'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MI'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('First year'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('S1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Algorithms'));
+    await tester.pumpAndSettle();
+    expect(find.text('Algo Cours 1'), findsOneWidget);
   });
 
   testWidgets('LiquidGlassBottomSheet displays title, message, and actions', (

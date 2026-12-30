@@ -182,6 +182,19 @@ class _BrowseScreenState extends State<BrowseScreen> {
         appBar: LiquidGlassAppBar(
           title: 'ExaHub',
           automaticallyImplyLeading: false,
+          leading: GestureDetector(
+            onTap: _openAdmin,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/logo/android/launcher-144.png',
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
+                semanticLabel: 'ExaHub app icon',
+              ),
+            ),
+          ),
           onTitleTap: _openAdmin,
           actions: [
             IconButton(

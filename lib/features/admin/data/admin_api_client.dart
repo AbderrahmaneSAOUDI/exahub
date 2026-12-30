@@ -1,0 +1,603 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../../catalog/models/catalog.dart';
+
+const String adminBaseUrl = 'https://www.saoudi.online/exahub-admin';
+const int maxAdminPdfBytes = 4 * 1024 * 1024;
+
+const String _tokenKey = 'exahub.admin.session.token';
+const String _loginKey = 'exahub.admin.session.login';
+const String _idKey = 'exahub.admin.session.id';
+const String _expiresAtKey = 'exahub.admin.session.expiresAt';
+const String _pendingStateKey = 'exahub.admin.oauth.state';
+const String _pendingVerifierKey = 'exahub.admin.oauth.verifier';
+
+class AdminSession {
+  const AdminSession({
+    required this.token,
+    required this.id,
+    required this.login,
+    required this.expiresAtEpochSeconds,
+  });
+
+  final String token;
+  final int id;
+  final String login;
+  final int expiresAtEpochSeconds;
+
+  bool get isExpired =>
+      DateTime.now().millisecondsSinceEpoch ~/ 1000 >= expiresAtEpochSeconds;
+}
+
+class AdminCatalogSnapshot {
+  const AdminCatalogSnapshot({required this.catalog, required this.commitSha});
+
+  final Catalog catalog;
+  final String commitSha;
+}
+
+class PickedAdminPdf {
+  const PickedAdminPdf({required this.name, required this.bytes});
+
+  final String name;
+  final Uint8List bytes;
+
+  int get sizeBytes => bytes.lengthInBytes;
+  int get sizeKb => (sizeBytes / 1024).ceil();
+}
+
+enum AdminStructureEntity { faculty, department, year, semester, module }
+
+extension AdminStructureEntityX on AdminStructureEntity {
+  String get wireName => name;
+
+  String get singularLabel => switch (this) {
+    AdminStructureEntity.faculty => 'Faculty',
+    AdminStructureEntity.department => 'Speciality',
+    AdminStructureEntity.year => 'Year',
+    AdminStructureEntity.semester => 'Semester',
+    AdminStructureEntity.module => 'Module',
+  };
+
+  String get pluralLabel => switch (this) {
+    AdminStructureEntity.faculty => 'Faculties',
+    AdminStructureEntity.department => 'Specialities',
+    AdminStructureEntity.year => 'Years',
+    AdminStructureEntity.semester => 'Semesters',
+    AdminStructureEntity.module => 'Modules',
+  };
+}
+
+class AdminApiException implements Exception {
+  const AdminApiException({
+    required this.code,
+    required this.message,
+    this.statusCode,
+  });
+
+  final String code;
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => message;
+}
+
+class AdminApiClient {
+  AdminApiClient({
+    Dio? dio,
+    FlutterSecureStorage? storage,
+    this.baseUrl = adminBaseUrl,
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 10),
+               receiveTimeout: const Duration(seconds: 30),
+               sendTimeout: const Duration(seconds: 60),
+             ),
+           ),
+       _storage = storage ?? const FlutterSecureStorage();
+
+  final Dio _dio;
+  final FlutterSecureStorage _storage;
+  final String baseUrl;
+
+  AdminSession? _session;
+  String? _pendingState;
+  String? _pendingVerifier;
+
+  AdminSession? get currentSession => _session;
+
+  String _endpoint(String path) => '$baseUrl$path';
+
+  Map<String, String> _authHeaders({Map<String, String>? extra}) {
+    final token = _session?.token;
+    return {
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      ...?extra,
+    };
+  }
+
+  Future<AdminSession?> restoreSession() async {
+    try {
+      final values = await Future.wait([
+        _storage.read(key: _tokenKey),
+        _storage.read(key: _loginKey),
+        _storage.read(key: _idKey),
+        _storage.read(key: _expiresAtKey),
+      ]);
+      final token = values[0];
+      final login = values[1];
+      final id = int.tryParse(values[2] ?? '');
+      final expiresAt = int.tryParse(values[3] ?? '');
+      if (token == null ||
+          token.isEmpty ||
+          login == null ||
+          login.isEmpty ||
+          id == null ||
+          expiresAt == null) {
+        return null;
+      }
+      final candidate = AdminSession(
+        token: token,
+        id: id,
+        login: login,
+        expiresAtEpochSeconds: expiresAt,
+      );
+      if (candidate.isExpired) {
+        await signOut();
+        return null;
+      }
+      _session = candidate;
+      final response = await _dio.get<Map<String, dynamic>>(
+        _endpoint('/api/v1/session'),
+        options: Options(headers: _authHeaders()),
+      );
+      final data = response.data;
+      if (data == null || data['authenticated'] != true) {
+        await signOut();
+        return null;
+      }
+      return _session;
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 401 || status == 403) {
+        await signOut();
+        return null;
+      }
+      // Keep locally stored session when offline so user isn't kicked out.
+      return _session;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<Uri> buildMobileAuthorizeUrl() async {
+    final verifier = _randomBase64Url32();
+    final state = _randomBase64Url32();
+    final challenge = base64UrlEncode(
+      sha256.convert(utf8.encode(verifier)).bytes,
+    ).replaceAll('=', '');
+
+    _pendingState = state;
+    _pendingVerifier = verifier;
+    try {
+      await Future.wait([
+        _storage.write(key: _pendingStateKey, value: state),
+        _storage.write(key: _pendingVerifierKey, value: verifier),
+      ]);
+    } on Object {
+      // Keep in-memory pending values if secure storage is temporarily busy.
+    }
+
+    return Uri.parse(_endpoint('/auth/mobile')).replace(
+      queryParameters: {'state': state, 'code_challenge': challenge},
+    );
+  }
+
+  Future<AdminSession> handleAuthCallback(Uri uri) async {
+    if (uri.scheme != 'exahub' ||
+        uri.host != 'admin-auth' ||
+        uri.path != '/callback') {
+      throw const AdminApiException(
+        code: 'invalid_callback',
+        message: 'Unexpected sign-in callback URL.',
+      );
+    }
+
+    final expectedState =
+        _pendingState ?? await _storage.read(key: _pendingStateKey);
+    final codeVerifier =
+        _pendingVerifier ?? await _storage.read(key: _pendingVerifierKey);
+    final returnedState = uri.queryParameters['state'];
+    await _clearPendingOAuth();
+
+    if (expectedState == null ||
+        codeVerifier == null ||
+        returnedState != expectedState) {
+      throw const AdminApiException(
+        code: 'invalid_state',
+        message: 'Sign-in session expired or did not match. Try again.',
+      );
+    }
+
+    final errorCode = uri.queryParameters['error'];
+    if (errorCode != null && errorCode.isNotEmpty) {
+      final msg = switch (errorCode) {
+        'not_authorized' => 'This GitHub account is not authorized as an admin.',
+        'provider_denied' => 'GitHub sign-in was cancelled.',
+        'permission_scope' => 'Unexpected GitHub permission scope was returned.',
+        _ => 'Sign-in could not be completed. Try again.',
+      };
+      throw AdminApiException(code: errorCode, message: msg);
+    }
+
+    final code = uri.queryParameters['code'];
+    if (code == null || code.isEmpty) {
+      throw const AdminApiException(
+        code: 'missing_code',
+        message: 'Missing sign-in code from callback.',
+      );
+    }
+
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        _endpoint('/api/v1/auth/mobile/exchange'),
+        data: {'code': code, 'codeVerifier': codeVerifier},
+        options: Options(headers: {'Content-Type': 'application/json'}),
+      );
+      final data = response.data ?? const {};
+      final token = data['token'] as String?;
+      final admin = data['admin'] as Map<String, dynamic>?;
+      final expiresAt = data['expiresAt'] as int?;
+      final id = admin?['id'] as int?;
+      final login = admin?['login'] as String?;
+      if (token == null ||
+          id == null ||
+          login == null ||
+          expiresAt == null) {
+        throw const AdminApiException(
+          code: 'invalid_response',
+          message: 'Server returned an incomplete sign-in response.',
+        );
+      }
+
+      final session = AdminSession(
+        token: token,
+        id: id,
+        login: login,
+        expiresAtEpochSeconds: expiresAt,
+      );
+      _session = session;
+      await Future.wait([
+        _storage.write(key: _tokenKey, value: session.token),
+        _storage.write(key: _loginKey, value: session.login),
+        _storage.write(key: _idKey, value: session.id.toString()),
+        _storage.write(
+          key: _expiresAtKey,
+          value: session.expiresAtEpochSeconds.toString(),
+        ),
+      ]);
+      return session;
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Sign-in exchange failed.');
+    }
+  }
+
+  Future<void> signOut() async {
+    _session = null;
+    await _clearPendingOAuth();
+    for (final key in [_tokenKey, _loginKey, _idKey, _expiresAtKey]) {
+      try {
+        await _storage.delete(key: key);
+      } on Object {
+        // Ignore storage errors during logout.
+      }
+    }
+  }
+
+  Future<void> _clearPendingOAuth() async {
+    _pendingState = null;
+    _pendingVerifier = null;
+    for (final key in [_pendingStateKey, _pendingVerifierKey]) {
+      try {
+        await _storage.delete(key: key);
+      } on Object {
+        // Ignore storage cleanup errors.
+      }
+    }
+  }
+
+  Future<AdminCatalogSnapshot> fetchCatalog() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        _endpoint('/api/v1/catalog'),
+        queryParameters: {'refresh': '1'},
+        options: Options(headers: _authHeaders()),
+      );
+      final data = response.data;
+      if (data == null || data['catalog'] is! Map<String, dynamic>) {
+        throw const AdminApiException(
+          code: 'invalid_catalog',
+          message: 'Server returned an invalid catalog payload.',
+        );
+      }
+      final metadata = data['metadata'] as Map<String, dynamic>?;
+      final commitSha = metadata?['commitSha'] as String?;
+      if (commitSha == null || commitSha.isEmpty) {
+        throw const AdminApiException(
+          code: 'missing_revision',
+          message: 'Server did not return a catalog revision.',
+        );
+      }
+      return AdminCatalogSnapshot(
+        catalog: Catalog.fromJson(data['catalog'] as Map<String, dynamic>),
+        commitSha: commitSha,
+      );
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not load catalog from server.');
+    }
+  }
+
+  Future<String> createStructure({
+    required AdminStructureEntity entity,
+    required List<String> parentIds,
+    required String id,
+    required String name,
+    required String expectedCommitSha,
+  }) => _postStructure({
+    'action': 'create',
+    'entity': entity.wireName,
+    'parentIds': parentIds,
+    'id': id,
+    'name': name,
+    'expectedCommitSha': expectedCommitSha,
+  });
+
+  Future<String> renameStructure({
+    required AdminStructureEntity entity,
+    required List<String> pathIds,
+    required String name,
+    required String expectedCommitSha,
+  }) => _postStructure({
+    'action': 'rename',
+    'entity': entity.wireName,
+    'pathIds': pathIds,
+    'name': name,
+    'expectedCommitSha': expectedCommitSha,
+  });
+
+  Future<String> deleteStructure({
+    required AdminStructureEntity entity,
+    required List<String> pathIds,
+    required String expectedCommitSha,
+  }) => _postStructure({
+    'action': 'delete',
+    'entity': entity.wireName,
+    'pathIds': pathIds,
+    'expectedCommitSha': expectedCommitSha,
+  });
+
+  Future<String> _postStructure(Map<String, dynamic> body) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        _endpoint('/api/v1/structure/manage'),
+        data: body,
+        options: Options(
+          headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+        ),
+      );
+      return (response.data?['commitSha'] as String?) ?? '';
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Structure update failed.');
+    }
+  }
+
+  Future<String> updateDocument({
+    required String id,
+    required String title,
+    required String academicYear,
+    required String category,
+    required String expectedCommitSha,
+  }) => _postDocumentManage({
+    'action': 'update',
+    'id': id,
+    'title': title,
+    'academicYear': academicYear,
+    'category': category,
+    'expectedCommitSha': expectedCommitSha,
+  });
+
+  Future<String> deleteDocument({
+    required String id,
+    required String expectedCommitSha,
+  }) => _postDocumentManage({
+    'action': 'delete',
+    'id': id,
+    'expectedCommitSha': expectedCommitSha,
+  });
+
+  Future<String> deleteSolution({
+    required String id,
+    required String expectedCommitSha,
+  }) => _postDocumentManage({
+    'action': 'delete_solution',
+    'id': id,
+    'expectedCommitSha': expectedCommitSha,
+  });
+
+  Future<String> _postDocumentManage(Map<String, dynamic> body) async {
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        _endpoint('/api/v1/documents/manage'),
+        data: body,
+        options: Options(
+          headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+        ),
+      );
+      return (response.data?['commitSha'] as String?) ?? '';
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Document update failed.');
+    }
+  }
+
+  Future<String> publishPdf({
+    required String facultyId,
+    required String departmentId,
+    required String yearId,
+    required String semesterId,
+    required String moduleId,
+    required String category,
+    required String academicYear,
+    required String title,
+    required Uint8List bytes,
+    String role = 'document',
+    String? relatedExamId,
+    bool replacePlaceholder = false,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    if (bytes.lengthInBytes > maxAdminPdfBytes) {
+      throw const AdminApiException(
+        code: 'file_too_large',
+        message: 'Each upload must be 4 MB or smaller.',
+      );
+    }
+    final metadata = <String, dynamic>{
+      'facultyId': facultyId,
+      'departmentId': departmentId,
+      'yearId': yearId,
+      'semesterId': semesterId,
+      'moduleId': moduleId,
+      'category': category,
+      'academicYear': academicYear,
+      'title': title,
+      'role': role,
+      if (relatedExamId != null) 'relatedExamId': relatedExamId,
+      'replacePlaceholder': replacePlaceholder,
+    };
+    try {
+      final response = await _dio.post<Map<String, dynamic>>(
+        _endpoint('/api/v1/documents/publish'),
+        data: Stream.fromIterable([bytes]),
+        onSendProgress: onProgress,
+        options: Options(
+          headers: _authHeaders(
+            extra: {
+              'Content-Type': 'application/pdf',
+              'Content-Length': bytes.lengthInBytes.toString(),
+              'x-document-metadata': jsonEncode(metadata),
+            },
+          ),
+        ),
+      );
+      return (response.data?['commitSha'] as String?) ?? '';
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'PDF upload failed.');
+    }
+  }
+
+  Future<String> replacePdf({
+    required String id,
+    required String role,
+    required String expectedCommitSha,
+    required Uint8List bytes,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    if (bytes.lengthInBytes > maxAdminPdfBytes) {
+      throw const AdminApiException(
+        code: 'file_too_large',
+        message: 'Each replacement PDF must be 4 MB or smaller.',
+      );
+    }
+    final metadata = {
+      'id': id,
+      'role': role,
+      'expectedCommitSha': expectedCommitSha,
+    };
+    try {
+      final response = await _dio.put<Map<String, dynamic>>(
+        _endpoint('/api/v1/documents/${Uri.encodeComponent(id)}'),
+        data: Stream.fromIterable([bytes]),
+        onSendProgress: onProgress,
+        options: Options(
+          headers: _authHeaders(
+            extra: {
+              'Content-Type': 'application/pdf',
+              'Content-Length': bytes.lengthInBytes.toString(),
+              'x-document-replacement': jsonEncode(metadata),
+            },
+          ),
+        ),
+      );
+      return (response.data?['commitSha'] as String?) ?? '';
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'PDF replacement failed.');
+    }
+  }
+
+  AdminApiException _mapDioError(
+    DioException error, {
+    required String fallback,
+  }) {
+    final status = error.response?.statusCode;
+    final body = error.response?.data;
+    String code = 'request_failed';
+    String message = fallback;
+    if (body is Map<String, dynamic>) {
+      final nested = body['error'];
+      if (nested is Map<String, dynamic>) {
+        if (nested['code'] is String) code = nested['code'] as String;
+        if (nested['message'] is String) message = nested['message'] as String;
+      }
+    } else if (status == 404) {
+      code = 'endpoint_missing';
+      message =
+          'Mobile admin endpoint is not deployed yet on saoudi.online. Deploy the latest exahub-admin update.';
+    } else if (status == 401) {
+      code = 'unauthenticated';
+      message = 'Session expired. Sign in again.';
+    } else if (error.type == DioExceptionType.connectionError ||
+        error.type == DioExceptionType.connectionTimeout) {
+      code = 'network_error';
+      message = 'Could not reach saoudi.online. Check your connection.';
+    }
+    return AdminApiException(code: code, message: message, statusCode: status);
+  }
+}
+
+String _randomBase64Url32() {
+  final random = Random.secure();
+  final bytes = List<int>.generate(32, (_) => random.nextInt(256));
+  return base64UrlEncode(bytes).replaceAll('=', '');
+}
+
+String slugifyAdminId(String value) {
+  final slug = value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  if (slug.isEmpty) return '';
+  return slug.length > 64 ? slug.substring(0, 64) : slug;
+}
+
+String suggestDocumentTitle(String fileName) {
+  final stripped = fileName
+      .replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '')
+      .replaceAll(RegExp(r'[_-]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return stripped.length > 180 ? stripped.substring(0, 180) : stripped;
+}
+
+String defaultAcademicYear() {
+  final now = DateTime.now();
+  final start = now.month >= 9 ? now.year : now.year - 1;
+  return '$start-${start + 1}';
+}

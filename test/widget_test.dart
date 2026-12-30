@@ -77,6 +77,7 @@ void main() {
     await tester.pumpWidget(const ExaHubApp());
 
     expect(find.text('ExaHub'), findsOneWidget);
+    expect(find.bySemanticsLabel('ExaHub app icon'), findsOneWidget);
     expect(find.text('University exam archive'), findsNothing);
     expect(find.byTooltip('Appearance: auto'), findsOneWidget);
 
