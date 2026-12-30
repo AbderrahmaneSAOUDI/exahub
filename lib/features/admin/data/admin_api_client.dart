@@ -50,6 +50,7 @@ class AdminSession {
     required this.expiresAtEpochSeconds,
     this.role = '',
     this.permissions = const [],
+    this.scopes = const [],
   });
 
   final String accessToken;
@@ -60,12 +61,17 @@ class AdminSession {
   final int expiresAtEpochSeconds;
   final String role;
   final List<String> permissions;
+  final List<Map<String, dynamic>> scopes;
 
   bool get isExpired =>
       DateTime.now().millisecondsSinceEpoch ~/ 1000 >= expiresAtEpochSeconds;
 
   bool hasPermission(String permission) =>
       role == 'owner' || permissions.contains(permission);
+
+  bool get isOwner => role == 'owner';
+  bool get isEditor => role == 'editor';
+  bool get isContributor => role == 'contributor';
 }
 
 class AdminCatalogSnapshot {
@@ -338,6 +344,11 @@ class AdminApiClient {
           growable: false,
         ) ??
         current.permissions;
+    final scopes =
+        (data['scopes'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .toList(growable: false) ??
+        current.scopes;
     _session = AdminSession(
       accessToken: current.accessToken,
       refreshToken: current.refreshToken,
@@ -347,10 +358,28 @@ class AdminApiClient {
       expiresAtEpochSeconds: expiresAt,
       role: role,
       permissions: permissions,
+      scopes: scopes,
     );
   }
 
   Future<Uri> buildMobileAuthorizeUrl() async {
+    return _buildPkceAuthorizeUrl('/auth/mobile');
+  }
+
+  /// Builds a Google OIDC + PKCE authorize URL that reuses the exact same
+  /// verified Android App Link callback (`/auth/mobile/callback`).
+  Future<Uri> buildGoogleMobileAuthorizeUrl({String? inviteToken}) async {
+    final trimmed = inviteToken?.trim() ?? '';
+    return _buildPkceAuthorizeUrl(
+      '/auth/google/mobile',
+      extraQuery: trimmed.isNotEmpty ? {'invite': trimmed} : null,
+    );
+  }
+
+  Future<Uri> _buildPkceAuthorizeUrl(
+    String path, {
+    Map<String, String>? extraQuery,
+  }) async {
     final verifier = _randomBase64Url32();
     final state = _randomBase64Url32();
     final challenge = base64UrlEncode(
@@ -369,11 +398,12 @@ class AdminApiClient {
       // Keep in-memory pending values if secure storage is temporarily busy.
     }
 
-    return Uri.parse(_endpoint('/auth/mobile')).replace(
+    return Uri.parse(_endpoint(path)).replace(
       queryParameters: {
         'state': state,
         'code_challenge': challenge,
         'code_challenge_method': 'S256',
+        ...?extraQuery,
       },
     );
   }
@@ -1123,11 +1153,21 @@ class AdminApiClient {
     }
   }
 
-  Future<List<Map<String, dynamic>>> fetchTeam() async {
+  Future<List<Map<String, dynamic>>> fetchTeam({
+    String? role,
+    String? status,
+    String? search,
+  }) async {
     try {
       final response = await _withAuthRetry(
         () => _dio.get<Map<String, dynamic>>(
           _endpoint('/api/v1/team'),
+          queryParameters: {
+            if (role != null && role.isNotEmpty) 'role': role,
+            if (status != null && status.isNotEmpty) 'status': status,
+            if (search != null && search.trim().isNotEmpty)
+              'search': search.trim(),
+          },
           options: Options(headers: _authHeaders()),
         ),
       );
@@ -1136,6 +1176,146 @@ class AdminApiClient {
       return raw.whereType<Map<String, dynamic>>().toList(growable: false);
     } on DioException catch (error) {
       throw _mapDioError(error, fallback: 'Could not load team accounts.');
+    }
+  }
+
+  Future<Map<String, dynamic>> createTeamUser({
+    required String fullName,
+    required String email,
+    required String role,
+    List<String>? permissions,
+    List<Map<String, dynamic>> scopes = const [],
+  }) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.post<Map<String, dynamic>>(
+          _endpoint('/api/v1/team'),
+          data: {
+            'fullName': fullName,
+            'email': email,
+            'role': role,
+            'permissions': ?permissions,
+            'scopes': scopes,
+          },
+          options: Options(
+            headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+          ),
+        ),
+      );
+      return response.data ?? const {};
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not create team account.');
+    }
+  }
+
+  Future<Map<String, dynamic>> fetchTeamUserDetail(int id) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.get<Map<String, dynamic>>(
+          _endpoint('/api/v1/team/$id'),
+          options: Options(headers: _authHeaders()),
+        ),
+      );
+      return response.data ?? const {};
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not load account details.');
+    }
+  }
+
+  Future<Map<String, dynamic>> updateTeamUser({
+    required int id,
+    String? fullName,
+    String? status,
+    String? suspendedReason,
+    List<String>? permissions,
+    List<Map<String, dynamic>>? scopes,
+    int? managedBy,
+    bool? revokeSessions,
+    bool? revokeInvitations,
+  }) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.patch<Map<String, dynamic>>(
+          _endpoint('/api/v1/team/$id'),
+          data: {
+            'fullName': ?fullName,
+            'status': ?status,
+            'suspendedReason': ?suspendedReason,
+            'permissions': ?permissions,
+            'scopes': ?scopes,
+            'managedBy': ?managedBy,
+            'revokeSessions': ?revokeSessions,
+            'revokeInvitations': ?revokeInvitations,
+          },
+          options: Options(
+            headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+          ),
+        ),
+      );
+      return response.data ?? const {};
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not update account.');
+    }
+  }
+
+  Future<void> archiveTeamUser(int id) async {
+    try {
+      await _withAuthRetry(
+        () => _dio.delete<Map<String, dynamic>>(
+          _endpoint('/api/v1/team/$id'),
+          options: Options(headers: _authHeaders()),
+        ),
+      );
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not archive account.');
+    }
+  }
+
+  Future<bool> markNotificationRead(String id) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.post<Map<String, dynamic>>(
+          _endpoint('/api/v1/notifications'),
+          data: {'id': id},
+          options: Options(
+            headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+          ),
+        ),
+      );
+      return response.data?['ok'] == true;
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not update notification.');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchAuditLogs({int limit = 80}) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.get<Map<String, dynamic>>(
+          _endpoint('/api/v1/audit'),
+          queryParameters: {'limit': limit.toString()},
+          options: Options(headers: _authHeaders()),
+        ),
+      );
+      final raw = response.data?['logs'];
+      if (raw is! List) return const [];
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not load audit log.');
+    }
+  }
+
+  Future<Map<String, dynamic>> fetchSubmissionDetail(String id) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.get<Map<String, dynamic>>(
+          _endpoint('/api/v1/submissions/${Uri.encodeComponent(id)}'),
+          options: Options(headers: _authHeaders()),
+        ),
+      );
+      return response.data ?? const {};
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not load submission details.');
     }
   }
 

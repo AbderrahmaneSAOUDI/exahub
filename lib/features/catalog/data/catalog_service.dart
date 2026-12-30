@@ -130,25 +130,36 @@ class CatalogService {
   final PdfDownloadService _downloads;
   final Directory? _cacheDirectory;
 
-  /// Loads catalog from local cache (or bundled asset) with no network I/O.
+  /// Loads catalog from local cache (or bundled asset) with no network I/O,
+  /// applying the last persisted visibility restrictions immediately.
   Future<Catalog> loadCachedCatalog() async {
     final directory =
         _cacheDirectory ?? await getApplicationDocumentsDirectory();
     final cache = File('${directory.path}/catalog_cache.json');
+    final hiddenIds = await _readCachedHiddenExamIds(directory);
     if (await cache.exists()) {
       try {
-        return _decode(await cache.readAsString());
+        return filterHiddenExams(
+          _decode(await cache.readAsString()),
+          hiddenIds,
+        );
       } on Object {
         // Ignore corrupted cache and fall back to bundled catalog.
       }
     }
-    return _decode(await rootBundle.loadString('assets/mock_catalog.json'));
+    return filterHiddenExams(
+      _decode(await rootBundle.loadString('assets/mock_catalog.json')),
+      hiddenIds,
+    );
   }
 
   Future<Catalog> loadCatalog() async {
     final directory =
         _cacheDirectory ?? await getApplicationDocumentsDirectory();
     final cache = File('${directory.path}/catalog_cache.json');
+
+    // Fetch catalog and visibility overlay in parallel to minimize propagation latency.
+    final visibilityFuture = _fetchHiddenExamIds(directory);
 
     late final Catalog catalog;
     try {
@@ -183,22 +194,43 @@ class CatalogService {
       await temporary.writeAsString(body, flush: true);
       await temporary.rename(cache.path);
     } catch (_) {
+      final hiddenIds = await visibilityFuture;
       if (await cache.exists()) {
         try {
-          return _decode(await cache.readAsString());
+          return filterHiddenExams(
+            _decode(await cache.readAsString()),
+            hiddenIds,
+          );
         } on Object {
           // An invalid cache is ignored and the bundled catalog is used.
         }
       }
-      return _decode(await rootBundle.loadString('assets/mock_catalog.json'));
+      return filterHiddenExams(
+        _decode(await rootBundle.loadString('assets/mock_catalog.json')),
+        hiddenIds,
+      );
     }
-    final hiddenIds = await _fetchHiddenExamIds();
+    final hiddenIds = await visibilityFuture;
     final visibleCatalog = filterHiddenExams(catalog, hiddenIds);
     await _downloads.reconcileCatalog(visibleCatalog);
     return visibleCatalog;
   }
 
-  Future<Set<String>> _fetchHiddenExamIds() async {
+  Future<Set<String>> _readCachedHiddenExamIds(Directory directory) async {
+    try {
+      final file = File('${directory.path}/visibility_cache.json');
+      if (!await file.exists()) return const {};
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map<String, dynamic>) return const {};
+      final raw = decoded['hiddenExamIds'];
+      if (raw is! List) return const {};
+      return raw.whereType<String>().toSet();
+    } on Object {
+      return const {};
+    }
+  }
+
+  Future<Set<String>> _fetchHiddenExamIds(Directory directory) async {
     try {
       final response = await _visibilityDio.get<Map<String, dynamic>>(
         publicVisibilityUrl,
@@ -211,13 +243,34 @@ class CatalogService {
           },
         ),
       );
-      final raw = response.data?['hiddenExamIds'];
-      if (raw is! List) return const {};
-      return raw.whereType<String>().toSet();
+      final data = response.data;
+      // Never treat a degraded server response as an authoritative empty restriction list!
+      if (data == null || data['degraded'] == true) {
+        return await _readCachedHiddenExamIds(directory);
+      }
+      final raw = data['hiddenExamIds'];
+      if (raw is! List) {
+        return await _readCachedHiddenExamIds(directory);
+      }
+      final ids = raw.whereType<String>().toSet();
+      try {
+        final file = File('${directory.path}/visibility_cache.json');
+        final tmp = File('${file.path}.tmp');
+        await tmp.writeAsString(
+          jsonEncode({
+            'hiddenExamIds': ids.toList()..sort(),
+            'updatedAt': DateTime.now().toIso8601String(),
+          }),
+          flush: true,
+        );
+        await tmp.rename(file.path);
+      } on Object {
+        // Non-fatal cache write failure.
+      }
+      return ids;
     } on Object {
-      // Fail open only for read-only student browsing during backend outages;
-      // the authoritative restriction remains enforced on the server.
-      return const {};
+      // Preserve last known authoritative hidden set during transient backend outages.
+      return await _readCachedHiddenExamIds(directory);
     }
   }
 

@@ -9,6 +9,7 @@ import '../../../app/liquid_glass.dart';
 import '../../../app/theme.dart';
 import '../../admin/data/admin_api_client.dart';
 import '../../admin/data/admin_auth_links.dart';
+import '../../admin/presentation/collab_workspace_screen.dart';
 import '../models/catalog.dart';
 
 final Uri exaHubAdminDashboardUri = Uri(
@@ -80,6 +81,7 @@ class _AdminScreenState extends State<AdminScreen> {
   final TextEditingController _academicYearController = TextEditingController(
     text: defaultAcademicYear(),
   );
+  final TextEditingController _inviteTokenController = TextEditingController();
 
   // Manage drill-down state.
   String? _mFacultyId;
@@ -103,6 +105,7 @@ class _AdminScreenState extends State<AdminScreen> {
     _linkSubscription?.cancel();
     _titleController.dispose();
     _academicYearController.dispose();
+    _inviteTokenController.dispose();
     super.dispose();
   }
 
@@ -158,7 +161,7 @@ class _AdminScreenState extends State<AdminScreen> {
     }
   }
 
-  Future<void> _startSignIn() async {
+  Future<void> _startSignIn({bool google = false}) async {
     if (_signingIn || _authStatus == AdminAuthStatus.connecting) return;
     setState(() {
       _signingIn = true;
@@ -167,7 +170,11 @@ class _AdminScreenState extends State<AdminScreen> {
       _correlationId = null;
     });
     try {
-      final authorizeUri = await _api.buildMobileAuthorizeUrl();
+      final authorizeUri = google
+          ? await _api.buildGoogleMobileAuthorizeUrl(
+              inviteToken: _inviteTokenController.text.trim(),
+            )
+          : await _api.buildMobileAuthorizeUrl();
       final launch =
           widget.launchDashboard ??
           (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -948,9 +955,34 @@ class _AdminScreenState extends State<AdminScreen> {
     }
   }
 
+  void _openCollabWorkspace() {
+    final session = _session;
+    final catalog = _catalog;
+    if (session == null || catalog == null) return;
+    Navigator.of(context).push(
+      buildGlassRoute<void>(
+        builder: (_) => CollabWorkspaceScreen(
+          api: _api,
+          session: session,
+          catalog: catalog,
+          onSignOut: _signOut,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = _session;
+    // Contributors use the dedicated collaborative workspace exclusively (never direct Quick Add/Manage).
+    if (session != null && session.isContributor && _catalog != null) {
+      return CollabWorkspaceScreen(
+        api: _api,
+        session: session,
+        catalog: _catalog!,
+        onSignOut: _signOut,
+      );
+    }
     return LiquidGlassScaffold(
       ambientVariant: AmbientVariant.admin,
       appBar: LiquidGlassAppBar(
@@ -965,6 +997,12 @@ class _AdminScreenState extends State<AdminScreen> {
                 ),
               ]
             : [
+                if (_catalog != null)
+                  LiquidGlassIconButton(
+                    icon: Icons.groups_outlined,
+                    tooltip: 'Workspace & Team',
+                    onPressed: _openCollabWorkspace,
+                  ),
                 LiquidGlassIconButton(
                   icon: Icons.refresh_rounded,
                   tooltip: 'Refresh catalog',
@@ -1099,12 +1137,27 @@ class _AdminScreenState extends State<AdminScreen> {
         ),
         const SizedBox(height: 16),
         LiquidGlassButton(
+          label: 'Continue with Google',
+          icon: Icons.account_circle_outlined,
+          loading: busySignIn,
+          onPressed: busySignIn ? null : () => _startSignIn(google: true),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _inviteTokenController,
+          decoration: const InputDecoration(
+            labelText: 'Invitation code (optional, first Google sign-in)',
+          ),
+        ),
+        const SizedBox(height: 12),
+        LiquidGlassButton(
           label: _authStatus == AdminAuthStatus.waitingForBrowser
               ? 'Restart sign-in with GitHub'
               : 'Sign in with GitHub',
           icon: Icons.login_rounded,
+          style: LiquidGlassButtonStyle.secondary,
           loading: busySignIn,
-          onPressed: busySignIn ? null : _startSignIn,
+          onPressed: busySignIn ? null : () => _startSignIn(google: false),
         ),
         if (_authStatus == AdminAuthStatus.waitingForBrowser) ...[
           const SizedBox(height: 10),
