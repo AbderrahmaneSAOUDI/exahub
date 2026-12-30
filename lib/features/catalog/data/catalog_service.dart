@@ -13,6 +13,63 @@ const String catalogUrl =
     'https://api.github.com/repos/AbderrahmaneSAOUDI/exahub-data/contents/catalog.json';
 const String rawCatalogUrl =
     'https://raw.githubusercontent.com/AbderrahmaneSAOUDI/exahub-data/main/catalog.json';
+const String publicVisibilityUrl =
+    'https://www.saoudi.online/exahub-admin/api/v1/public/visibility';
+
+/// Filters out exam items whose IDs are currently hidden by an authoritative
+/// visibility restriction (accepted deletion request, Owner hold, or archive).
+/// Runs in O(N) time over total catalog items with O(H) Set lookup.
+Catalog filterHiddenExams(Catalog catalog, Set<String> hiddenExamIds) {
+  if (hiddenExamIds.isEmpty) return catalog;
+  return Catalog(
+    faculties: catalog.faculties
+        .map(
+          (f) => Faculty(
+            id: f.id,
+            name: f.name,
+            departments: f.departments
+                .map(
+                  (d) => Department(
+                    id: d.id,
+                    name: d.name,
+                    years: d.years
+                        .map(
+                          (y) => YearLevel(
+                            id: y.id,
+                            name: y.name,
+                            semesters: y.semesters
+                                .map(
+                                  (s) => Semester(
+                                    id: s.id,
+                                    name: s.name,
+                                    modules: s.modules
+                                        .map(
+                                          (m) => Module(
+                                            id: m.id,
+                                            name: m.name,
+                                            exams: m.exams
+                                                .where(
+                                                  (e) => !hiddenExamIds
+                                                      .contains(e.id),
+                                                )
+                                                .toList(growable: false),
+                                          ),
+                                        )
+                                        .toList(growable: false),
+                                  ),
+                                )
+                                .toList(growable: false),
+                          ),
+                        )
+                        .toList(growable: false),
+                  ),
+                )
+                .toList(growable: false),
+          ),
+        )
+        .toList(growable: false),
+  );
+}
 final RegExp _safeIdPattern = RegExp(r'^[A-Za-z0-9_-]+$');
 const Map<String, String> _githubRawHeaders = {
   'Accept': 'application/vnd.github.raw+json',
@@ -47,6 +104,7 @@ String githubContentsApiUrl(String sourceUrl) {
 class CatalogService {
   CatalogService({
     Dio? dio,
+    Dio? visibilityDio,
     PdfDownloadService? downloads,
     this._cacheDirectory,
   }) : _dio =
@@ -57,9 +115,18 @@ class CatalogService {
                receiveTimeout: const Duration(seconds: 5),
              ),
            ),
+       _visibilityDio =
+           visibilityDio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 3),
+               receiveTimeout: const Duration(seconds: 3),
+             ),
+           ),
        _downloads = downloads ?? PdfDownloadService.shared;
 
   final Dio _dio;
+  final Dio _visibilityDio;
   final PdfDownloadService _downloads;
   final Directory? _cacheDirectory;
 
@@ -125,8 +192,33 @@ class CatalogService {
       }
       return _decode(await rootBundle.loadString('assets/mock_catalog.json'));
     }
-    await _downloads.reconcileCatalog(catalog);
-    return catalog;
+    final hiddenIds = await _fetchHiddenExamIds();
+    final visibleCatalog = filterHiddenExams(catalog, hiddenIds);
+    await _downloads.reconcileCatalog(visibleCatalog);
+    return visibleCatalog;
+  }
+
+  Future<Set<String>> _fetchHiddenExamIds() async {
+    try {
+      final response = await _visibilityDio.get<Map<String, dynamic>>(
+        publicVisibilityUrl,
+        options: Options(
+          sendTimeout: const Duration(seconds: 3),
+          receiveTimeout: const Duration(seconds: 3),
+          headers: const {
+            'Cache-Control': 'no-cache, no-store, max-age=0',
+            'Pragma': 'no-cache',
+          },
+        ),
+      );
+      final raw = response.data?['hiddenExamIds'];
+      if (raw is! List) return const {};
+      return raw.whereType<String>().toSet();
+    } on Object {
+      // Fail open only for read-only student browsing during backend outages;
+      // the authoritative restriction remains enforced on the server.
+      return const {};
+    }
   }
 
   Catalog _decode(String source) {

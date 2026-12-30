@@ -899,6 +899,246 @@ class AdminApiClient {
     }
   }
 
+  Future<Map<String, dynamic>> fetchStats() async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.get<Map<String, dynamic>>(
+          _endpoint('/api/v1/stats'),
+          options: Options(headers: _authHeaders()),
+        ),
+      );
+      return response.data ?? const {};
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not load statistics.');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchSubmissions({
+    bool queue = false,
+  }) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.get<Map<String, dynamic>>(
+          _endpoint('/api/v1/submissions'),
+          queryParameters: {'view': queue ? 'queue' : 'mine'},
+          options: Options(headers: _authHeaders()),
+        ),
+      );
+      final raw = response.data?['submissions'];
+      if (raw is! List) return const [];
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not load submissions.');
+    }
+  }
+
+  Future<String> stageSubmissionPdf({
+    required Uint8List bytes,
+    String kind = 'document',
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    if (bytes.lengthInBytes > maxAdminPdfBytes) {
+      throw const AdminApiException(
+        code: 'file_too_large',
+        message: 'Each upload must be 4 MB or smaller.',
+      );
+    }
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.post<Map<String, dynamic>>(
+          _endpoint('/api/v1/submissions/upload'),
+          queryParameters: {'kind': kind},
+          data: Stream.fromIterable([bytes]),
+          onSendProgress: onProgress,
+          options: Options(
+            headers: _authHeaders(
+              extra: {
+                'Content-Type': 'application/pdf',
+                'Content-Length': bytes.lengthInBytes.toString(),
+              },
+            ),
+          ),
+        ),
+      );
+      return (response.data?['storageKey'] as String?) ?? '';
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not stage PDF upload.');
+    }
+  }
+
+  Future<Map<String, dynamic>> createSubmission({
+    required String kind,
+    required String facultyId,
+    required String departmentId,
+    required String yearId,
+    required String semesterId,
+    required String moduleId,
+    required String category,
+    required String title,
+    required String academicYear,
+    String? targetExamId,
+    String? fileStorageKey,
+    String? solutionStorageKey,
+    String? idempotencyKey,
+  }) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.post<Map<String, dynamic>>(
+          _endpoint('/api/v1/submissions'),
+          data: {
+            'kind': kind,
+            'facultyId': facultyId,
+            'departmentId': departmentId,
+            'yearId': yearId,
+            'semesterId': semesterId,
+            'moduleId': moduleId,
+            'category': category,
+            'title': title,
+            'academicYear': academicYear,
+            'targetExamId': ?targetExamId,
+            'fileStorageKey': ?fileStorageKey,
+            'solutionStorageKey': ?solutionStorageKey,
+            'idempotencyKey': ?idempotencyKey,
+          },
+          options: Options(
+            headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+          ),
+        ),
+      );
+      return (response.data?['submission'] as Map<String, dynamic>?) ??
+          const {};
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not submit contribution.');
+    }
+  }
+
+  Future<Map<String, dynamic>> actOnSubmission({
+    required String id,
+    required String action,
+    String? note,
+  }) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.post<Map<String, dynamic>>(
+          _endpoint('/api/v1/submissions/${Uri.encodeComponent(id)}'),
+          data: {'action': action, 'note': ?note},
+          options: Options(
+            headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+          ),
+        ),
+      );
+      return (response.data?['submission'] as Map<String, dynamic>?) ??
+          const {};
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not update submission.');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchDeletionRequests({
+    bool queue = false,
+  }) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.get<Map<String, dynamic>>(
+          _endpoint('/api/v1/deletions'),
+          queryParameters: {'view': queue ? 'queue' : 'mine'},
+          options: Options(headers: _authHeaders()),
+        ),
+      );
+      final raw = response.data?['requests'];
+      if (raw is! List) return const [];
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not load deletion requests.');
+    }
+  }
+
+  Future<Map<String, dynamic>> createDeletionRequest({
+    required String examId,
+    required String facultyId,
+    required String departmentId,
+    required String yearId,
+    required String semesterId,
+    required String moduleId,
+    required String reason,
+  }) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.post<Map<String, dynamic>>(
+          _endpoint('/api/v1/deletions'),
+          data: {
+            'examId': examId,
+            'facultyId': facultyId,
+            'departmentId': departmentId,
+            'yearId': yearId,
+            'semesterId': semesterId,
+            'moduleId': moduleId,
+            'reason': reason,
+          },
+          options: Options(
+            headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+          ),
+        ),
+      );
+      return response.data ?? const {};
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not submit deletion request.');
+    }
+  }
+
+  Future<Map<String, dynamic>> actOnDeletionRequest({
+    required String id,
+    required String action,
+    String? note,
+  }) async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.post<Map<String, dynamic>>(
+          _endpoint('/api/v1/deletions/${Uri.encodeComponent(id)}'),
+          data: {'action': action, 'note': ?note},
+          options: Options(
+            headers: _authHeaders(extra: {'Content-Type': 'application/json'}),
+          ),
+        ),
+      );
+      return response.data ?? const {};
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not update deletion request.');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchNotifications() async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.get<Map<String, dynamic>>(
+          _endpoint('/api/v1/notifications'),
+          options: Options(headers: _authHeaders()),
+        ),
+      );
+      final raw = response.data?['notifications'];
+      if (raw is! List) return const [];
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not load notifications.');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchTeam() async {
+    try {
+      final response = await _withAuthRetry(
+        () => _dio.get<Map<String, dynamic>>(
+          _endpoint('/api/v1/team'),
+          options: Options(headers: _authHeaders()),
+        ),
+      );
+      final raw = response.data?['users'];
+      if (raw is! List) return const [];
+      return raw.whereType<Map<String, dynamic>>().toList(growable: false);
+    } on DioException catch (error) {
+      throw _mapDioError(error, fallback: 'Could not load team accounts.');
+    }
+  }
+
   AdminApiException _mapDioError(
     DioException error, {
     required String fallback,
