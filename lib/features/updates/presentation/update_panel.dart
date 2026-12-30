@@ -270,7 +270,7 @@ class _UpdatePanelSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'OTA acceptance marker: MANUAL-A',
+                    'OTA acceptance marker: AUTO-B',
                     style: ExaTypography.cardSubtitle(primaryInk),
                   ),
                 ],
