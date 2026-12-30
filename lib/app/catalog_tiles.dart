@@ -371,9 +371,16 @@ class DocumentTile extends StatelessWidget {
         : ExaColors.lightTextSecondary;
     final solutionColor = dark ? const Color(0xFF7CB472) : ExaColors.forest;
 
+    final semantics = [
+      title,
+      subtitle,
+      if (hasSolution) 'includes solution',
+      if (isCached) 'saved offline',
+    ].join(', ');
+
     return LiquidGlassCard(
       onTap: onTap,
-      semanticsLabel: title,
+      semanticsLabel: semantics,
       padding: const EdgeInsetsDirectional.fromSTEB(14, 13, 12, 13),
       minHeight: 76,
       child: Row(
@@ -433,8 +440,10 @@ class DocumentTile extends StatelessWidget {
                 : FadeTransition(
                     opacity: animation,
                     child: ScaleTransition(
-                      scale: Tween<double>(begin: 0.72, end: 1.0)
-                          .animate(animation),
+                      scale: Tween<double>(
+                        begin: 0.72,
+                        end: 1.0,
+                      ).animate(animation),
                       child: child,
                     ),
                   ),
@@ -442,7 +451,10 @@ class DocumentTile extends StatelessWidget {
                 ? SizedBox(
                     key: const ValueKey('progress'),
                     width: 48,
-                    child: GlassProgressIndicator(label: '', progress: progress),
+                    child: GlassProgressIndicator(
+                      label: '',
+                      progress: progress,
+                    ),
                   )
                 : onRemoveSaved != null
                 ? IconButton(

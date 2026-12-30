@@ -48,7 +48,7 @@ class AdminSession {
     required this.id,
     required this.login,
     required this.expiresAtEpochSeconds,
-    this.role = 'owner',
+    this.role = '',
     this.permissions = const [],
   });
 
@@ -161,7 +161,9 @@ AdminAuthStatus mapAdminAuthStatus(String code, int? statusCode) {
 bool isAdminAuthCallbackUri(Uri uri) =>
     uri.scheme == 'https' &&
     uri.host == adminMobileCallbackHost &&
-    uri.path == adminMobileCallbackPath;
+    uri.path == adminMobileCallbackPath &&
+    uri.userInfo.isEmpty &&
+    (!uri.hasPort || uri.port == 443);
 
 class AdminApiClient {
   AdminApiClient({
@@ -228,13 +230,18 @@ class AdminApiClient {
       final login = values[3];
       final id = int.tryParse(values[4] ?? '');
       final expiresAt = int.tryParse(values[5] ?? '');
-      final role = values[6] ?? 'owner';
+      final role = values[6] ?? '';
       final permissionsRaw = values[7];
       List<String> permissions = const [];
       if (permissionsRaw != null && permissionsRaw.isNotEmpty) {
-        final decoded = jsonDecode(permissionsRaw);
-        if (decoded is List) {
-          permissions = decoded.whereType<String>().toList(growable: false);
+        try {
+          final decoded = jsonDecode(permissionsRaw);
+          if (decoded is List) {
+            permissions = decoded.whereType<String>().toList(growable: false);
+          }
+        } on Object {
+          // Corrupted permissions metadata degrades to least-privilege empty list.
+          permissions = const [];
         }
       }
       if (accessToken == null ||
@@ -327,9 +334,9 @@ class AdminApiClient {
     final expiresAt =
         (data['expiresAt'] as num?)?.toInt() ?? current.expiresAtEpochSeconds;
     final permissions =
-        (data['permissions'] as List<dynamic>?)
-            ?.whereType<String>()
-            .toList(growable: false) ??
+        (data['permissions'] as List<dynamic>?)?.whereType<String>().toList(
+          growable: false,
+        ) ??
         current.permissions;
     _session = AdminSession(
       accessToken: current.accessToken,
@@ -410,9 +417,11 @@ class AdminApiClient {
     final errorCode = uri.queryParameters['error'];
     if (errorCode != null && errorCode.isNotEmpty) {
       final msg = switch (errorCode) {
-        'not_authorized' => 'This GitHub account is not authorized as an admin.',
+        'not_authorized' =>
+          'This GitHub account is not authorized as an admin.',
         'provider_denied' => 'GitHub sign-in was canceled.',
-        'permission_scope' => 'Unexpected GitHub permission scope was returned.',
+        'permission_scope' =>
+          'Unexpected GitHub permission scope was returned.',
         'mobile_auth_store_unavailable' =>
           'Sign-in service is temporarily unavailable. Try again shortly.',
         'provider_unavailable' =>
@@ -526,11 +535,11 @@ class AdminApiClient {
     final expiresAt = (data['expiresAt'] as num?)?.toInt();
     final id = (admin?['id'] as num?)?.toInt();
     final login = admin?['login'] as String?;
-    final role = (data['role'] as String?) ?? 'owner';
+    final role = (data['role'] as String?) ?? '';
     final permissions =
-        (data['permissions'] as List<dynamic>?)
-            ?.whereType<String>()
-            .toList(growable: false) ??
+        (data['permissions'] as List<dynamic>?)?.whereType<String>().toList(
+          growable: false,
+        ) ??
         const <String>[];
     if (accessToken == null ||
         accessToken.isEmpty ||
@@ -563,8 +572,9 @@ class AdminApiClient {
       permissions: permissions,
     );
     _session = session;
+    // Persist metadata and refresh credentials before accessToken to avoid
+    // torn sessions if the process terminates mid-write.
     await Future.wait([
-      _storage.write(key: _accessTokenKey, value: session.accessToken),
       if (refreshToken != null)
         _storage.write(key: _refreshTokenKey, value: refreshToken),
       if (sessionId != null)
@@ -578,6 +588,7 @@ class AdminApiClient {
       _storage.write(key: _roleKey, value: role),
       _storage.write(key: _permissionsKey, value: jsonEncode(permissions)),
     ]);
+    await _storage.write(key: _accessTokenKey, value: session.accessToken);
     return session;
   }
 
@@ -677,7 +688,10 @@ class AdminApiClient {
         commitSha: commitSha,
       );
     } on DioException catch (error) {
-      throw _mapDioError(error, fallback: 'Could not load catalog from server.');
+      throw _mapDioError(
+        error,
+        fallback: 'Could not load catalog from server.',
+      );
     }
   }
 
@@ -905,8 +919,7 @@ class AdminApiClient {
       }
     } else if (status == 404) {
       code = 'endpoint_missing';
-      message =
-          'Mobile admin endpoint is not deployed yet on saoudi.online. Deploy the latest exahub-admin update.';
+      message = 'Mobile admin endpoint is not deployed yet on saoudi.online. Deploy the latest exahub-admin update.';
     } else if (status == 401) {
       code = 'unauthenticated';
       message = 'Session expired. Sign in again.';

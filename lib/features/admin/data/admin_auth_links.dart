@@ -22,8 +22,10 @@ class AdminAuthLinkCoordinator {
   final StreamController<Uri> _callbackController =
       StreamController<Uri>.broadcast();
 
+  static const int _maxSeenUris = 16;
+
   StreamSubscription<Uri>? _subscription;
-  String? _lastHandledUri;
+  final Set<String> _handledUris = {};
   Uri? _pendingUri;
   bool _hasActiveListener = false;
   bool _started = false;
@@ -33,7 +35,9 @@ class AdminAuthLinkCoordinator {
 
   /// Starts listening for initial (cold-start) and subsequent (warm-start)
   /// verified callback links. Calling more than once is a no-op.
-  Future<void> start({required void Function(Uri uri) onNewRouteCallback}) async {
+  Future<void> start({
+    required void Function(Uri uri) onNewRouteCallback,
+  }) async {
     if (_started) return;
     _started = true;
 
@@ -72,8 +76,11 @@ class AdminAuthLinkCoordinator {
   }) {
     if (!isAdminAuthCallbackUri(uri)) return;
     final key = uri.toString();
-    if (_lastHandledUri == key) return;
-    _lastHandledUri = key;
+    if (_handledUris.contains(key)) return;
+    _handledUris.add(key);
+    if (_handledUris.length > _maxSeenUris) {
+      _handledUris.remove(_handledUris.first);
+    }
 
     if (_hasActiveListener) {
       _callbackController.add(uri);

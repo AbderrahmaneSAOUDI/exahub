@@ -34,10 +34,16 @@ class PdfViewerScreen extends StatefulWidget {
 class _PdfViewerScreenState extends State<PdfViewerScreen> {
   late final PdfDownloadService _downloads =
       widget.downloadService ?? PdfDownloadService.shared;
-  late final File _examFile = widget.initialFile;
+  late File _examFile = widget.initialFile;
   File? _solutionFile;
   bool _solution = false;
   bool _loadingSolution = false;
+  bool _retrying = false;
+  String? _examError;
+  String? _solutionError;
+  bool _examPageErrorShown = false;
+  bool _solutionPageErrorShown = false;
+  int _reloadToken = 0;
 
   @override
   void initState() {
@@ -106,9 +112,93 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     }
   }
 
+  Future<void> _redownloadCurrent() async {
+    if (_retrying) return;
+    final showSolution = _solution;
+    setState(() {
+      _retrying = true;
+      if (showSolution) {
+        _solutionError = null;
+        _solutionPageErrorShown = false;
+      } else {
+        _examError = null;
+        _examPageErrorShown = false;
+      }
+    });
+    try {
+      final File fresh;
+      if (showSolution) {
+        fresh = await _downloads.downloadSolution(
+          widget.item,
+          onProgress: (_, _) {},
+        );
+      } else {
+        fresh = await _downloads.download(widget.item, onProgress: (_, _) {});
+      }
+      if (!mounted) return;
+      setState(() {
+        if (showSolution) {
+          _solutionFile = fresh;
+        } else {
+          _examFile = fresh;
+        }
+        _reloadToken += 1;
+        _retrying = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      final message = switch (error) {
+        PdfNotFoundException() =>
+          'This file is no longer published. Refresh the catalog.',
+        CatalogChangedException() =>
+          'The catalog changed. Refresh the document list and try again.',
+        _ => "Couldn't re-download the PDF. Check your connection.",
+      };
+      setState(() {
+        if (showSolution) {
+          _solutionError = message;
+        } else {
+          _examError = message;
+        }
+        _retrying = false;
+      });
+    }
+  }
+
+  void _handlePdfError(dynamic _, {required bool isSolution}) {
+    if (!mounted) return;
+    setState(() {
+      const message =
+          'Could not open this PDF. It may be corrupted or unsupported.';
+      if (isSolution) {
+        _solutionError = message;
+      } else {
+        _examError = message;
+      }
+    });
+  }
+
+  void _handlePageError(int? page, dynamic _, {required bool isSolution}) {
+    if (!mounted) return;
+    if (isSolution ? _solutionPageErrorShown : _examPageErrorShown) return;
+    if (isSolution) {
+      _solutionPageErrorShown = true;
+    } else {
+      _examPageErrorShown = true;
+    }
+    final label = page == null ? 'a page' : 'page ${page + 1}';
+    showLiquidGlassSnackBar(
+      context,
+      'Could not render $label of this PDF.',
+      isError: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final showingSolution = _solution && _solutionFile != null;
+    final activeError = showingSolution ? _solutionError : _examError;
     final sizeKb = _solution
         ? (widget.item.solutionSizeKb ?? 0)
         : widget.item.sizeKb;
@@ -168,30 +258,75 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
                   widget.customPdfBuilder!(context)
                 else
                   IndexedStack(
-                    index: _solution && _solutionFile != null ? 1 : 0,
+                    index: showingSolution ? 1 : 0,
                     children: [
                       PDFView(
-                        key: ValueKey('exam:${_examFile.path}'),
+                        key: ValueKey('exam:${_examFile.path}:$_reloadToken'),
                         filePath: _examFile.path,
                         enableSwipe: true,
                         swipeHorizontal: false,
                         autoSpacing: true,
                         pageFling: true,
                         backgroundColor: Colors.white,
+                        onError: (error) =>
+                            _handlePdfError(error, isSolution: false),
+                        onPageError: (page, error) =>
+                            _handlePageError(page, error, isSolution: false),
                       ),
                       if (_solutionFile case final solutionFile?)
                         PDFView(
-                          key: ValueKey('solution:${solutionFile.path}'),
+                          key: ValueKey(
+                            'solution:${solutionFile.path}:$_reloadToken',
+                          ),
                           filePath: solutionFile.path,
                           enableSwipe: true,
                           swipeHorizontal: false,
                           autoSpacing: true,
                           pageFling: true,
                           backgroundColor: Colors.white,
+                          onError: (error) =>
+                              _handlePdfError(error, isSolution: true),
+                          onPageError: (page, error) =>
+                              _handlePageError(page, error, isSolution: true),
                         )
                       else
                         const ColoredBox(color: Colors.white),
                     ],
+                  ),
+                if (activeError != null)
+                  ColoredBox(
+                    color: dark ? const Color(0xFF101828) : Colors.white,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.error_outline_rounded,
+                              size: 40,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              activeError,
+                              textAlign: TextAlign.center,
+                              style: ExaTypography.cardSubtitle(
+                                Theme.of(context).colorScheme.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            LiquidGlassButton(
+                              label: _retrying
+                                  ? 'Re-downloading...'
+                                  : 'Re-download PDF',
+                              icon: Icons.refresh_rounded,
+                              onPressed: _retrying ? null : _redownloadCurrent,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 AnimatedSwitcher(
                   duration: MediaQuery.disableAnimationsOf(context)

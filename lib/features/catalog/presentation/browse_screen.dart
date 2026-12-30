@@ -15,7 +15,11 @@ import 'admin_screen.dart';
 import 'pdf_viewer_screen.dart';
 
 class BrowseScreen extends StatefulWidget {
-  const BrowseScreen({super.key, this.catalogService, this.authLinkCoordinator});
+  const BrowseScreen({
+    super.key,
+    this.catalogService,
+    this.authLinkCoordinator,
+  });
 
   final CatalogService? catalogService;
   final AdminAuthLinkCoordinator? authLinkCoordinator;
@@ -95,6 +99,27 @@ class _BrowseScreenState extends State<BrowseScreen> {
     unawaited(saveThemeMode(next));
   }
 
+  Future<void> _openExternalLink(Uri uri) async {
+    try {
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        showLiquidGlassSnackBar(
+          context,
+          'Could not open the link. Try again.',
+          isError: true,
+        );
+      }
+    } on Object {
+      if (mounted) {
+        showLiquidGlassSnackBar(
+          context,
+          'Could not open the link. Try again.',
+          isError: true,
+        );
+      }
+    }
+  }
+
   Future<void> _showAbout() => showLiquidGlassBottomSheet<void>(
     context: context,
     builder: (sheetContext) => LiquidGlassBottomSheet(
@@ -105,9 +130,8 @@ class _BrowseScreenState extends State<BrowseScreen> {
           label: 'GitHub',
           style: LiquidGlassButtonStyle.secondary,
           onPressed: () {
-            launchUrl(
-              Uri.https('github.com', '/AbderrahmaneSAOUDI'),
-              mode: LaunchMode.externalApplication,
+            unawaited(
+              _openExternalLink(Uri.https('github.com', '/AbderrahmaneSAOUDI')),
             );
           },
         ),
@@ -115,10 +139,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
           label: 'Website',
           style: LiquidGlassButtonStyle.secondary,
           onPressed: () {
-            launchUrl(
-              Uri.https('saoudi.online'),
-              mode: LaunchMode.externalApplication,
-            );
+            unawaited(_openExternalLink(Uri.https('saoudi.online')));
           },
         ),
         LiquidGlassButton(
@@ -252,10 +273,7 @@ class _BrowseScreenState extends State<BrowseScreen> {
 }
 
 class _TwoColumnGrid extends StatelessWidget {
-  const _TwoColumnGrid({
-    required this.itemCount,
-    required this.itemBuilder,
-  });
+  const _TwoColumnGrid({required this.itemCount, required this.itemBuilder});
 
   final int itemCount;
   final Widget Function(BuildContext context, int index) itemBuilder;
@@ -489,8 +507,10 @@ class _SemestersPageState extends State<SemestersPage> {
                   LiquidGlassSegmentedControl<int>(
                     values: [for (var i = 0; i < semesters.length; i++) i],
                     selected: selectedIndex,
-                    label: (index) => _semesterDisplayName(semesters[index].name),
-                    onChanged: (index) => setState(() => _selectedIndex = index),
+                    label: (index) =>
+                        _semesterDisplayName(semesters[index].name),
+                    onChanged: (index) =>
+                        setState(() => _selectedIndex = index),
                   ),
                   const SizedBox(height: 16),
                 ],
@@ -510,9 +530,11 @@ class _SemestersPageState extends State<SemestersPage> {
                             message: 'No modules in this semester.',
                           )
                         else
-                          for (var m = 0;
-                              m < activeSemester.modules.length;
-                              m++) ...[
+                          for (
+                            var m = 0;
+                            m < activeSemester.modules.length;
+                            m++
+                          ) ...[
                             Builder(
                               builder: (context) {
                                 final module = activeSemester.modules[m];
@@ -575,22 +597,29 @@ class _ModulePageState extends State<ModulePage> {
   }
 
   Future<void> _refreshCachedState() async {
+    final checks = await Future.wait(
+      widget.module.exams.map((item) async {
+        try {
+          final exam = await _downloads.getLocalFileIfExists(item);
+          if (exam == null) return null;
+          File? solution;
+          if (item.solutionUrl != null) {
+            solution = await _downloads.getLocalSolutionFileIfExists(item);
+            if (solution == null) return null;
+          }
+          return (id: item.id, exam: exam, solution: solution);
+        } on Object {
+          // Ignore invalid local cache checks for malformed IDs.
+          return null;
+        }
+      }),
+    );
     final cached = <String>{};
     final files = <String, ({File exam, File? solution})>{};
-    for (final item in widget.module.exams) {
-      try {
-        final exam = await _downloads.getLocalFileIfExists(item);
-        if (exam == null) continue;
-        File? solution;
-        if (item.solutionUrl != null) {
-          solution = await _downloads.getLocalSolutionFileIfExists(item);
-          if (solution == null) continue;
-        }
-        cached.add(item.id);
-        files[item.id] = (exam: exam, solution: solution);
-      } on Object {
-        // Ignore invalid local cache checks for malformed IDs.
-      }
+    for (final entry in checks) {
+      if (entry == null) continue;
+      cached.add(entry.id);
+      files[entry.id] = (exam: entry.exam, solution: entry.solution);
     }
     if (!mounted) return;
     setState(() {
@@ -664,6 +693,7 @@ class _ModulePageState extends State<ModulePage> {
     }
 
     final startingAlone = _downloadProgress.isEmpty;
+    var lastReportedPercent = -1;
     setState(() {
       _downloadProgress[item.id] = 0;
       _autoOpenId = startingAlone ? item.id : null;
@@ -672,11 +702,13 @@ class _ModulePageState extends State<ModulePage> {
       final files = await _downloads.downloadWithSolution(
         item,
         onProgress: (received, total) {
-          if (!mounted) return;
+          if (!mounted || total <= 0) return;
+          final next = (received / total).clamp(0.0, 1.0);
+          final percent = (next * 100).round();
+          if (percent == lastReportedPercent && next < 1.0) return;
+          lastReportedPercent = percent;
           setState(() {
-            _downloadProgress[item.id] = total > 0
-                ? (received / total).clamp(0.0, 1.0)
-                : _downloadProgress[item.id] ?? 0;
+            _downloadProgress[item.id] = next;
           });
         },
       );

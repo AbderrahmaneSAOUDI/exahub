@@ -413,6 +413,10 @@ class _AdminScreenState extends State<AdminScreen> {
       allowedExtensions: const ['pdf'],
     );
     if (picked == null) return null;
+    final size = picked.lengthSync() ?? await picked.length();
+    if (size != null && size > maxAdminPdfBytes) {
+      throw _PdfTooLargeException(size);
+    }
     final bytes = await picked.readAsBytes();
     return PickedAdminPdf(name: picked.name, bytes: bytes);
   }
@@ -436,6 +440,14 @@ class _AdminScreenState extends State<AdminScreen> {
           _titleController.text = suggestDocumentTitle(file.name);
         }
       });
+    } on _PdfTooLargeException catch (error) {
+      if (mounted) {
+        showLiquidGlassSnackBar(
+          context,
+          'PDF must be 4 MB or smaller (${_formatBytes(error.sizeBytes)}).',
+          isError: true,
+        );
+      }
     } on Object {
       if (mounted) {
         showLiquidGlassSnackBar(
@@ -454,7 +466,11 @@ class _AdminScreenState extends State<AdminScreen> {
     final yId = _qaYearId;
     final sId = _qaSemesterId;
     final mId = _qaModuleId;
-    if (fId == null || dId == null || yId == null || sId == null || mId == null) {
+    if (fId == null ||
+        dId == null ||
+        yId == null ||
+        sId == null ||
+        mId == null) {
       showLiquidGlassSnackBar(
         context,
         'Choose faculty, speciality, year, semester, and module first.',
@@ -469,7 +485,11 @@ class _AdminScreenState extends State<AdminScreen> {
     final title = _titleController.text.trim();
     final academicYear = _academicYearController.text.trim();
     if (_uploadRole == _UploadRole.document && title.isEmpty) {
-      showLiquidGlassSnackBar(context, 'Enter a document title.', isError: true);
+      showLiquidGlassSnackBar(
+        context,
+        'Enter a document title.',
+        isError: true,
+      );
       return;
     }
     if (academicYear.length < 4) {
@@ -516,6 +536,7 @@ class _AdminScreenState extends State<AdminScreen> {
       if (!mounted) return;
       await _refreshCatalog(silent: true);
       if (!mounted) return;
+      final wasSolution = _uploadRole == _UploadRole.solution;
       setState(() {
         _pickedPdf = null;
         _titleController.clear();
@@ -525,15 +546,20 @@ class _AdminScreenState extends State<AdminScreen> {
       });
       showLiquidGlassSnackBar(
         context,
-        _uploadRole == _UploadRole.solution
+        wasSolution
             ? 'Solution published. Ready for next file.'
             : 'Material published. Ready for next file.',
       );
     } on AdminApiException catch (error) {
-      if (mounted) showLiquidGlassSnackBar(context, error.message, isError: true);
+      if (mounted)
+        showLiquidGlassSnackBar(context, error.message, isError: true);
     } on Object {
       if (mounted) {
-        showLiquidGlassSnackBar(context, 'Publish failed. Try again.', isError: true);
+        showLiquidGlassSnackBar(
+          context,
+          'Publish failed. Try again.',
+          isError: true,
+        );
       }
     } finally {
       if (mounted) {
@@ -552,68 +578,17 @@ class _AdminScreenState extends State<AdminScreen> {
   }) async {
     final commitSha = _commitSha;
     if (commitSha == null) {
-      showLiquidGlassSnackBar(context, 'Refresh the catalog first.', isError: true);
+      showLiquidGlassSnackBar(
+        context,
+        'Refresh the catalog first.',
+        isError: true,
+      );
       return;
     }
-    final nameController = TextEditingController();
-    final idController = TextEditingController();
-    var idTouched = false;
     final created = await showDialog<({String id, String name})>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => LiquidGlassDialog(
-          title: 'Add ${entity.singularLabel}',
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LiquidGlassTextField(
-                controller: nameController,
-                label: 'Name',
-                hintText: 'e.g. Computer Science',
-                onChanged: (value) {
-                  if (!idTouched) {
-                    idController.text = slugifyAdminId(value);
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              LiquidGlassTextField(
-                controller: idController,
-                label: 'ID (lowercase slug)',
-                hintText: 'e.g. computer-science',
-                onChanged: (_) => idTouched = true,
-              ),
-            ],
-          ),
-          actions: [
-            LiquidGlassButton(
-              label: 'Create',
-              onPressed: () {
-                final name = nameController.text.trim();
-                final id = idController.text.trim();
-                if (name.isEmpty ||
-                    !RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(id)) {
-                  showLiquidGlassSnackBar(
-                    context,
-                    'Enter a valid name and lowercase slug ID.',
-                    isError: true,
-                  );
-                  return;
-                }
-                Navigator.of(dialogContext).pop((id: id, name: name));
-              },
-            ),
-            LiquidGlassButton(
-              label: 'Cancel',
-              style: LiquidGlassButtonStyle.secondary,
-              onPressed: () => Navigator.of(dialogContext).pop(),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _CreateStructureDialog(entity: entity),
     );
-    nameController.dispose();
-    idController.dispose();
     if (created == null || !mounted) return;
 
     await _runMutation(
@@ -656,33 +631,11 @@ class _AdminScreenState extends State<AdminScreen> {
   }) async {
     final commitSha = _commitSha;
     if (commitSha == null) return;
-    final nameController = TextEditingController(text: currentName);
     final nextName = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => LiquidGlassDialog(
-        title: 'Rename ${entity.singularLabel}',
-        content: LiquidGlassTextField(
-          controller: nameController,
-          label: 'New name',
-        ),
-        actions: [
-          LiquidGlassButton(
-            label: 'Save',
-            onPressed: () {
-              final value = nameController.text.trim();
-              if (value.isEmpty) return;
-              Navigator.of(dialogContext).pop(value);
-            },
-          ),
-          LiquidGlassButton(
-            label: 'Cancel',
-            style: LiquidGlassButtonStyle.secondary,
-            onPressed: () => Navigator.of(dialogContext).pop(),
-          ),
-        ],
-      ),
+      builder: (_) =>
+          _RenameStructureDialog(entity: entity, currentName: currentName),
     );
-    nameController.dispose();
     if (nextName == null || nextName == currentName || !mounted) return;
     await _runMutation(
       action: () => _api.renameStructure(
@@ -817,63 +770,11 @@ class _AdminScreenState extends State<AdminScreen> {
   Future<void> _showEditExamDialog(ExamItem item) async {
     final commitSha = _commitSha;
     if (commitSha == null) return;
-    final titleController = TextEditingController(text: item.title);
-    final yearController = TextEditingController(text: item.academicYear);
-    var category = item.category;
     final updated =
         await showDialog<({String title, String year, String category})>(
           context: context,
-          builder: (dialogContext) => StatefulBuilder(
-            builder: (context, setDialogState) => LiquidGlassDialog(
-              title: 'Edit material',
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  LiquidGlassTextField(
-                    controller: titleController,
-                    label: 'Title',
-                  ),
-                  const SizedBox(height: 12),
-                  LiquidGlassTextField(
-                    controller: yearController,
-                    label: 'Academic year',
-                    hintText: '2025-2026',
-                  ),
-                  const SizedBox(height: 12),
-                  LiquidGlassSegmentedControl<String>(
-                    values: const ['Cours', 'TD', 'TP'],
-                    selected: category,
-                    label: (v) => v,
-                    onChanged: (v) => setDialogState(() => category = v),
-                  ),
-                ],
-              ),
-              actions: [
-                LiquidGlassButton(
-                  label: 'Save changes',
-                  onPressed: () {
-                    final title = titleController.text.trim();
-                    final year = yearController.text.trim();
-                    if (title.isEmpty || year.length < 4) return;
-                    Navigator.of(dialogContext).pop((
-                      title: title,
-                      year: year,
-                      category: category,
-                    ));
-                  },
-                ),
-                LiquidGlassButton(
-                  label: 'Cancel',
-                  style: LiquidGlassButtonStyle.secondary,
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                ),
-              ],
-            ),
-          ),
+          builder: (_) => _EditExamDialog(item: item),
         );
-    titleController.dispose();
-    yearController.dispose();
     if (updated == null || !mounted) return;
     await _runMutation(
       action: () => _api.updateDocument(
@@ -1122,12 +1023,16 @@ class _AdminScreenState extends State<AdminScreen> {
         isProgress: false,
       ),
       AdminAuthStatus.networkUnavailable => (
-        label: _errorMessage ?? 'Network unavailable. Check your connection and try again.',
+        label:
+            _errorMessage ??
+            'Network unavailable. Check your connection and try again.',
         color: scheme.error,
         isProgress: false,
       ),
       AdminAuthStatus.serverUnavailable => (
-        label: _errorMessage ?? 'Server is temporarily unavailable. Try again shortly.',
+        label:
+            _errorMessage ??
+            'Server is temporarily unavailable. Try again shortly.',
         color: scheme.error,
         isProgress: false,
       ),
@@ -1308,10 +1213,11 @@ class _AdminScreenState extends State<AdminScreen> {
     final module = _findById(modules, _qaModuleId, (e) => e.id);
     final exams = module?.exams ?? const <ExamItem>[];
     final targetExam = _findById(exams, _qaTargetExamId, (e) => e.id);
-    final currentYear = DateTime.now().year;
+    final now = DateTime.now();
+    final academicStart = now.month >= 9 ? now.year : now.year - 1;
     final quickYears = [
-      '${currentYear - 1}-$currentYear',
-      '$currentYear-${currentYear + 1}',
+      '${academicStart - 1}-$academicStart',
+      '$academicStart-${academicStart + 1}',
     ];
 
     return ListView(
@@ -1363,8 +1269,7 @@ class _AdminScreenState extends State<AdminScreen> {
                       ? nextSem.modules.first
                       : null;
                   _qaModuleId = nextMod?.id;
-                  _qaTargetExamId =
-                      nextMod != null && nextMod.exams.isNotEmpty
+                  _qaTargetExamId = nextMod != null && nextMod.exams.isNotEmpty
                       ? nextMod.exams.first.id
                       : null;
                 }),
@@ -1395,8 +1300,7 @@ class _AdminScreenState extends State<AdminScreen> {
                       ? nextSem.modules.first
                       : null;
                   _qaModuleId = nextMod?.id;
-                  _qaTargetExamId =
-                      nextMod != null && nextMod.exams.isNotEmpty
+                  _qaTargetExamId = nextMod != null && nextMod.exams.isNotEmpty
                       ? nextMod.exams.first.id
                       : null;
                 }),
@@ -1416,15 +1320,15 @@ class _AdminScreenState extends State<AdminScreen> {
                 itemLabel: (e) => e.name,
                 onChanged: (v) => setState(() {
                   _qaYearId = v.id;
-                  final nextSem =
-                      v.semesters.isNotEmpty ? v.semesters.first : null;
+                  final nextSem = v.semesters.isNotEmpty
+                      ? v.semesters.first
+                      : null;
                   _qaSemesterId = nextSem?.id;
                   final nextMod = nextSem != null && nextSem.modules.isNotEmpty
                       ? nextSem.modules.first
                       : null;
                   _qaModuleId = nextMod?.id;
-                  _qaTargetExamId =
-                      nextMod != null && nextMod.exams.isNotEmpty
+                  _qaTargetExamId = nextMod != null && nextMod.exams.isNotEmpty
                       ? nextMod.exams.first.id
                       : null;
                 }),
@@ -1446,12 +1350,12 @@ class _AdminScreenState extends State<AdminScreen> {
                   _qaSemesterId = v.id;
                   final nextMod = v.modules.isNotEmpty ? v.modules.first : null;
                   _qaModuleId = nextMod?.id;
-                  _qaTargetExamId =
-                      nextMod != null && nextMod.exams.isNotEmpty
+                  _qaTargetExamId = nextMod != null && nextMod.exams.isNotEmpty
                       ? nextMod.exams.first.id
                       : null;
                 }),
-                onAdd: _busy ||
+                onAdd:
+                    _busy ||
                         faculty == null ||
                         department == null ||
                         year == null
@@ -1470,9 +1374,12 @@ class _AdminScreenState extends State<AdminScreen> {
                 itemLabel: (e) => e.name,
                 onChanged: (v) => setState(() {
                   _qaModuleId = v.id;
-                  _qaTargetExamId = v.exams.isNotEmpty ? v.exams.first.id : null;
+                  _qaTargetExamId = v.exams.isNotEmpty
+                      ? v.exams.first.id
+                      : null;
                 }),
-                onAdd: _busy ||
+                onAdd:
+                    _busy ||
                         faculty == null ||
                         department == null ||
                         year == null ||
@@ -1605,10 +1512,7 @@ class _AdminScreenState extends State<AdminScreen> {
         : _findById(semester.modules, _mModuleId, (e) => e.id);
 
     final breadcrumbs = <({String label, VoidCallback onTap})>[
-      (
-        label: 'Faculties',
-        onTap: () => setState(_resetManagePath),
-      ),
+      (label: 'Faculties', onTap: () => setState(_resetManagePath)),
       if (faculty != null)
         (
           label: faculty.name,
@@ -1661,7 +1565,9 @@ class _AdminScreenState extends State<AdminScreen> {
         entity: AdminStructureEntity.department,
         parentIds: [faculty.id],
         items: faculty.departments
-            .map((d) => (id: d.id, name: d.name, meta: '${d.years.length} years'))
+            .map(
+              (d) => (id: d.id, name: d.name, meta: '${d.years.length} years'),
+            )
             .toList(),
         onOpen: (id) => setState(() => _mDepartmentId = id),
       );
@@ -1686,11 +1592,8 @@ class _AdminScreenState extends State<AdminScreen> {
         parentIds: [faculty.id, department.id, year.id],
         items: year.semesters
             .map(
-              (s) => (
-                id: s.id,
-                name: s.name,
-                meta: '${s.modules.length} modules',
-              ),
+              (s) =>
+                  (id: s.id, name: s.name, meta: '${s.modules.length} modules'),
             )
             .toList(),
         onOpen: (id) => setState(() => _mSemesterId = id),
@@ -1701,11 +1604,8 @@ class _AdminScreenState extends State<AdminScreen> {
         parentIds: [faculty.id, department.id, year.id, semester.id],
         items: semester.modules
             .map(
-              (m) => (
-                id: m.id,
-                name: m.name,
-                meta: '${m.exams.length} materials',
-              ),
+              (m) =>
+                  (id: m.id, name: m.name, meta: '${m.exams.length} materials'),
             )
             .toList(),
         onOpen: (id) => setState(() => _mModuleId = id),
@@ -2041,4 +1941,203 @@ String _formatSizeKb(int sizeKb) {
     return '${(sizeKb / 1024).toStringAsFixed(1)} MB';
   }
   return '$sizeKb KB';
+}
+
+class _CreateStructureDialog extends StatefulWidget {
+  const _CreateStructureDialog({required this.entity});
+  final AdminStructureEntity entity;
+
+  @override
+  State<_CreateStructureDialog> createState() => _CreateStructureDialogState();
+}
+
+class _CreateStructureDialogState extends State<_CreateStructureDialog> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _idController = TextEditingController();
+  bool _idTouched = false;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _idController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LiquidGlassDialog(
+    title: 'Add ${widget.entity.singularLabel}',
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        LiquidGlassTextField(
+          controller: _nameController,
+          label: 'Name',
+          hintText: 'e.g. Computer Science',
+          onChanged: (value) {
+            if (!_idTouched) {
+              _idController.text = slugifyAdminId(value);
+            }
+          },
+        ),
+        const SizedBox(height: 12),
+        LiquidGlassTextField(
+          controller: _idController,
+          label: 'ID (lowercase slug)',
+          hintText: 'e.g. computer-science',
+          onChanged: (_) => _idTouched = true,
+        ),
+      ],
+    ),
+    actions: [
+      LiquidGlassButton(
+        label: 'Create',
+        onPressed: () {
+          final name = _nameController.text.trim();
+          final id = _idController.text.trim();
+          if (name.isEmpty ||
+              !RegExp(r'^[a-z0-9][a-z0-9_-]{0,63}$').hasMatch(id)) {
+            showLiquidGlassSnackBar(
+              context,
+              'Enter a valid name and lowercase slug ID.',
+              isError: true,
+            );
+            return;
+          }
+          Navigator.of(context).pop((id: id, name: name));
+        },
+      ),
+      LiquidGlassButton(
+        label: 'Cancel',
+        style: LiquidGlassButtonStyle.secondary,
+        onPressed: () => Navigator.of(context).pop(),
+      ),
+    ],
+  );
+}
+
+class _RenameStructureDialog extends StatefulWidget {
+  const _RenameStructureDialog({
+    required this.entity,
+    required this.currentName,
+  });
+  final AdminStructureEntity entity;
+  final String currentName;
+
+  @override
+  State<_RenameStructureDialog> createState() => _RenameStructureDialogState();
+}
+
+class _RenameStructureDialogState extends State<_RenameStructureDialog> {
+  late final TextEditingController _nameController = TextEditingController(
+    text: widget.currentName,
+  );
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LiquidGlassDialog(
+    title: 'Rename ${widget.entity.singularLabel}',
+    content: LiquidGlassTextField(
+      controller: _nameController,
+      label: 'New name',
+    ),
+    actions: [
+      LiquidGlassButton(
+        label: 'Save',
+        onPressed: () {
+          final value = _nameController.text.trim();
+          if (value.isEmpty) return;
+          Navigator.of(context).pop(value);
+        },
+      ),
+      LiquidGlassButton(
+        label: 'Cancel',
+        style: LiquidGlassButtonStyle.secondary,
+        onPressed: () => Navigator.of(context).pop(),
+      ),
+    ],
+  );
+}
+
+class _PdfTooLargeException implements Exception {
+  const _PdfTooLargeException(this.sizeBytes);
+  final int sizeBytes;
+}
+
+class _EditExamDialog extends StatefulWidget {
+  const _EditExamDialog({required this.item});
+  final ExamItem item;
+
+  @override
+  State<_EditExamDialog> createState() => _EditExamDialogState();
+}
+
+class _EditExamDialogState extends State<_EditExamDialog> {
+  late final TextEditingController _titleController = TextEditingController(
+    text: widget.item.title,
+  );
+  late final TextEditingController _yearController = TextEditingController(
+    text: widget.item.academicYear,
+  );
+  late String _category = widget.item.category;
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _yearController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LiquidGlassDialog(
+    title: 'Edit material',
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LiquidGlassTextField(controller: _titleController, label: 'Title'),
+        const SizedBox(height: 12),
+        LiquidGlassTextField(
+          controller: _yearController,
+          label: 'Academic year',
+          hintText: '2025-2026',
+        ),
+        const SizedBox(height: 12),
+        LiquidGlassSegmentedControl<String>(
+          values: const ['Cours', 'TD', 'TP'],
+          selected: _category,
+          label: (v) => v,
+          onChanged: (v) => setState(() => _category = v),
+        ),
+      ],
+    ),
+    actions: [
+      LiquidGlassButton(
+        label: 'Save changes',
+        onPressed: () {
+          final title = _titleController.text.trim();
+          final year = _yearController.text.trim();
+          if (title.isEmpty || year.length < 4) {
+            showLiquidGlassSnackBar(
+              context,
+              'Enter a valid title and academic year (e.g. 2025-2026).',
+              isError: true,
+            );
+            return;
+          }
+          Navigator.of(context)
+              .pop((title: title, year: year, category: _category));
+        },
+      ),
+      LiquidGlassButton(
+        label: 'Cancel',
+        style: LiquidGlassButtonStyle.secondary,
+        onPressed: () => Navigator.of(context).pop(),
+      ),
+    ],
+  );
 }

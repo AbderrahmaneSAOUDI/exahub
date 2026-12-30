@@ -11,12 +11,22 @@ import '../models/catalog.dart';
 
 const String catalogUrl =
     'https://api.github.com/repos/AbderrahmaneSAOUDI/exahub-data/contents/catalog.json';
+const String rawCatalogUrl =
+    'https://raw.githubusercontent.com/AbderrahmaneSAOUDI/exahub-data/main/catalog.json';
+final RegExp _safeIdPattern = RegExp(r'^[A-Za-z0-9_-]+$');
 const Map<String, String> _githubRawHeaders = {
   'Accept': 'application/vnd.github.raw+json',
   'X-GitHub-Api-Version': '2026-03-10',
   'Cache-Control': 'no-cache, no-store, max-age=0',
   'Pragma': 'no-cache',
 };
+
+bool _isGitHubRateLimited(DioException error) {
+  final status = error.response?.statusCode;
+  if (status == 429) return true;
+  return status == 403 &&
+      error.response?.headers.value('x-ratelimit-remaining') == '0';
+}
 
 String githubContentsApiUrl(String sourceUrl) {
   final uri = Uri.tryParse(sourceUrl);
@@ -76,16 +86,32 @@ class CatalogService {
 
     late final Catalog catalog;
     try {
-      final response = await _dio.get<String>(
-        '$catalogUrl?ref=main&refresh=${DateTime.now().microsecondsSinceEpoch}',
-        options: Options(
-          responseType: ResponseType.plain,
-          headers: _githubRawHeaders,
-        ),
-      );
+      Response<String> response;
+      try {
+        response = await _dio.get<String>(
+          '$catalogUrl?ref=main&refresh=${DateTime.now().microsecondsSinceEpoch}',
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: _githubRawHeaders,
+          ),
+        );
+      } on DioException catch (error) {
+        if (!_isGitHubRateLimited(error)) rethrow;
+        response = await _dio.get<String>(
+          rawCatalogUrl,
+          options: Options(
+            responseType: ResponseType.plain,
+            headers: const {
+              'Cache-Control': 'no-cache, no-store, max-age=0',
+              'Pragma': 'no-cache',
+            },
+          ),
+        );
+      }
       final body = response.data;
-      if (body == null || body.isEmpty)
+      if (body == null || body.isEmpty) {
         throw const FormatException('Empty catalog');
+      }
       catalog = _decode(body);
       final temporary = File('${cache.path}.tmp');
       await temporary.writeAsString(body, flush: true);
@@ -157,36 +183,6 @@ class PdfDownloadService {
   Future<bool> isDownloaded(ExamItem item) async =>
       await _readCachedPdf(await fileFor(item), item.pdfUrl) != null;
 
-  /// Returns a validated local PDF without checking its hash or contacting the
-  /// network. This keeps opening an already saved document responsive.
-  Future<File?> cachedFileFor(ExamItem item, {bool solution = false}) async {
-    final sourceUrl = solution ? item.solutionUrl : item.pdfUrl;
-    if (sourceUrl == null) return null;
-    final target = solution
-        ? await solutionFileFor(item)
-        : await fileFor(item);
-    if (!await target.exists()) return null;
-    try {
-      await _validatePdf(target);
-      final metadataFile = File('${target.path}.metadata.json');
-      if (await metadataFile.exists()) {
-        final raw = jsonDecode(await metadataFile.readAsString());
-        if (raw is! Map<String, dynamic> || raw['url'] != sourceUrl) {
-          return null;
-        }
-      } else {
-        final legacySource = File('${target.path}.url');
-        if (await legacySource.exists() &&
-            await legacySource.readAsString() != sourceUrl) {
-          return null;
-        }
-      }
-      return target;
-    } on Object {
-      return null;
-    }
-  }
-
   /// Returns true when the exam PDF and its solution (if any) are both local.
   Future<bool> isFullyDownloaded(ExamItem item) async {
     if (!await isDownloaded(item)) return false;
@@ -217,7 +213,7 @@ class PdfDownloadService {
       final metadataFile = File('${target.path}.metadata.json');
       if (await metadataFile.exists()) {
         final raw = jsonDecode(await metadataFile.readAsString());
-        if (raw is Map<String, dynamic> && raw['url'] != expectedUrl) {
+        if (raw is! Map<String, dynamic> || raw['url'] != expectedUrl) {
           return null;
         }
       }
@@ -246,10 +242,8 @@ class PdfDownloadService {
     var examReceived = 0;
     var examTotal = (item.sizeKb > 0 ? item.sizeKb : 1) * 1024;
     var solutionReceived = 0;
-    var solutionTotal = ((item.solutionSizeKb ?? 0) > 0
-            ? item.solutionSizeKb!
-            : 1) *
-        1024;
+    var solutionTotal =
+        ((item.solutionSizeKb ?? 0) > 0 ? item.solutionSizeKb! : 1) * 1024;
 
     void report() {
       onProgress(examReceived + solutionReceived, examTotal + solutionTotal);
@@ -317,8 +311,8 @@ class PdfDownloadService {
     _ensureMatchesLatestCatalog(item, sourceUrl, solution);
     final target = solution ? await solutionFileFor(item) : await fileFor(item);
     final cached = await _readCachedPdf(target, sourceUrl);
-    final requestUrl = githubContentsApiUrl(sourceUrl);
-    final requestHeaders = requestUrl == sourceUrl ? null : _githubRawHeaders;
+    var requestUrl = githubContentsApiUrl(sourceUrl);
+    var requestHeaders = requestUrl == sourceUrl ? null : _githubRawHeaders;
     _PdfRemoteRevision? remote;
     try {
       remote = await _probeRemote(requestUrl, headers: requestHeaders);
@@ -326,8 +320,22 @@ class PdfDownloadService {
       await _removeCachedPdf(target);
       rethrow;
     } on DioException catch (error) {
-      if (error.response == null && cached != null) return target;
-      rethrow;
+      if (requestUrl != sourceUrl && _isGitHubRateLimited(error)) {
+        requestUrl = sourceUrl;
+        requestHeaders = null;
+        try {
+          remote = await _probeRemote(requestUrl);
+        } on PdfNotFoundException {
+          await _removeCachedPdf(target);
+          rethrow;
+        } on DioException catch (fallbackError) {
+          if (fallbackError.response == null && cached != null) return target;
+          rethrow;
+        }
+      } else {
+        if (error.response == null && cached != null) return target;
+        rethrow;
+      }
     }
 
     if (cached != null && remote?.etag != null && remote!.etag == cached.etag) {
@@ -338,15 +346,37 @@ class PdfDownloadService {
     for (var attempt = 0; attempt < 2; attempt++) {
       final temporary = File('${target.path}.part');
       try {
-        final response = await _dio.download(
-          requestUrl,
-          temporary.path,
-          onReceiveProgress: onProgress,
-          options: Options(
-            receiveTimeout: const Duration(minutes: 2),
-            headers: requestHeaders,
-          ),
-        );
+        Response<dynamic> response;
+        try {
+          response = await _dio.download(
+            requestUrl,
+            temporary.path,
+            onReceiveProgress: onProgress,
+            options: Options(
+              receiveTimeout: const Duration(minutes: 2),
+              headers: requestHeaders,
+            ),
+          );
+        } on DioException catch (error) {
+          if (requestUrl != sourceUrl && _isGitHubRateLimited(error)) {
+            requestUrl = sourceUrl;
+            requestHeaders = null;
+            try {
+              expectedRevision = await _probeRemote(requestUrl);
+            } on PdfNotFoundException {
+              await _removeCachedPdf(target);
+              rethrow;
+            }
+            response = await _dio.download(
+              requestUrl,
+              temporary.path,
+              onReceiveProgress: onProgress,
+              options: Options(receiveTimeout: const Duration(minutes: 2)),
+            );
+          } else {
+            rethrow;
+          }
+        }
         if (!await temporary.exists() || await temporary.length() == 0) {
           throw const FileSystemException('Downloaded PDF is empty');
         }
@@ -473,7 +503,6 @@ class PdfDownloadService {
       jsonEncode({'url': sourceUrl, 'etag': etag, 'sha256': digest}),
       flush: true,
     );
-    if (await metadataFile.exists()) await metadataFile.delete();
     await temporary.rename(metadataFile.path);
     final legacySource = File('${target.path}.url');
     if (await legacySource.exists()) await legacySource.delete();
@@ -498,8 +527,7 @@ class PdfDownloadService {
             for (final semester in year.semesters)
               for (final module in semester.modules)
                 for (final item in module.exams)
-                  if (RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(item.id))
-                    item.id: item,
+                  if (_safeIdPattern.hasMatch(item.id)) item.id: item,
     };
     _latestCatalogItems = items;
     final directory = await _pdfDirectory();
@@ -521,6 +549,11 @@ class PdfDownloadService {
           0,
           name.length - '.metadata.json'.length,
         );
+        if (!await File('${directory.path}/$pdfPath').exists()) {
+          if (await entry.exists()) await entry.delete();
+        }
+      } else if (name.endsWith('.pdf.url')) {
+        final pdfPath = name.substring(0, name.length - '.url'.length);
         if (!await File('${directory.path}/$pdfPath').exists()) {
           if (await entry.exists()) await entry.delete();
         }
@@ -564,7 +597,7 @@ class PdfDownloadService {
   }
 
   String _safeId(String id) {
-    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id)) {
+    if (!_safeIdPattern.hasMatch(id)) {
       throw ArgumentError.value(id, 'id', 'Invalid exam id');
     }
     return id;

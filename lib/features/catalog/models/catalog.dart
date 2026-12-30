@@ -143,17 +143,23 @@ class ExamItem {
 
   factory ExamItem.fromJson(Map<String, dynamic> json) {
     final category = json['category'] as String;
-    if (!const {'Cours', 'TD', 'TP'}.contains(category))
+    if (!const {'Cours', 'TD', 'TP'}.contains(category)) {
       throw FormatException('Unsupported category: $category');
+    }
+    final sizeKb = _parseSizeKb(json['sizeKb'], field: 'sizeKb');
+    final rawSolutionSize = json['solutionSizeKb'];
+    final solutionSizeKb = rawSolutionSize == null
+        ? null
+        : _parseSizeKb(rawSolutionSize, field: 'solutionSizeKb');
     return ExamItem(
       id: json['id'] as String,
       title: json['title'] as String,
       academicYear: json['academicYear'] as String,
       category: category,
       pdfUrl: json['pdfUrl'] as String,
-      sizeKb: json['sizeKb'] as int,
+      sizeKb: sizeKb,
       solutionUrl: json['solutionUrl'] as String?,
-      solutionSizeKb: json['solutionSizeKb'] as int?,
+      solutionSizeKb: solutionSizeKb,
     );
   }
   Map<String, dynamic> toJson() => {
@@ -166,4 +172,10 @@ class ExamItem {
     'solutionUrl': solutionUrl,
     'solutionSizeKb': solutionSizeKb,
   };
+}
+
+int _parseSizeKb(Object? raw, {required String field}) {
+  if (raw is int && raw >= 0) return raw;
+  if (raw is num && raw.isFinite && raw >= 0) return raw.ceil();
+  throw FormatException('Invalid $field value: $raw');
 }

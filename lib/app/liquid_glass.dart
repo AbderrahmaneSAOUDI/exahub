@@ -875,7 +875,8 @@ class _AmbientBackgroundPainter extends CustomPainter {
       ..close();
     canvas.drawPath(
       wave2,
-      Paint()..color = palette.waveFill.withValues(alpha: palette.waveFill.a * 0.7),
+      Paint()
+        ..color = palette.waveFill.withValues(alpha: palette.waveFill.a * 0.7),
     );
   }
 
@@ -923,7 +924,9 @@ class _AmbientBackgroundPainter extends CustomPainter {
         ..shader = LinearGradient(
           colors: [
             palette.upperArcStart,
-            palette.upperArcStart.withValues(alpha: palette.upperArcStart.a * 0.82),
+            palette.upperArcStart.withValues(
+              alpha: palette.upperArcStart.a * 0.82,
+            ),
             palette.upperArcEnd,
           ],
           stops: const [0.0, 0.55, 1.0],
@@ -1228,7 +1231,8 @@ class _GlassPressableState extends State<_GlassPressable> {
       onTapDown: active
           ? (details) {
               final box = context.findRenderObject() as RenderBox?;
-              if (box != null) _updateAlignment(details.localPosition, box.size);
+              if (box != null)
+                _updateAlignment(details.localPosition, box.size);
               setState(() => _pressed = true);
             }
           : null,
@@ -1286,11 +1290,7 @@ class LiquidGlassCard extends StatelessWidget {
     );
 
     if (onTap == null) return card;
-    return Semantics(
-      button: true,
-      label: semanticsLabel,
-      child: card,
-    );
+    return Semantics(button: true, label: semanticsLabel, child: card);
   }
 }
 
@@ -1400,7 +1400,8 @@ class LiquidGlassIconTile extends StatelessWidget {
                             label!,
                             maxLines: 1,
                             style: ExaTypography.tileCode(
-                              size: labelSize ?? (label!.length >= 3 ? 13.5 : 16),
+                              size:
+                                  labelSize ?? (label!.length >= 3 ? 13.5 : 16),
                             ),
                           ),
                         ),
@@ -1823,7 +1824,9 @@ class LiquidGlassSegmentedControl<T> extends StatelessWidget {
     final selectedIndex = math.max(0, values.indexOf(selected));
     final count = values.length;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final alignmentX = count <= 1 ? 0.0 : -1.0 + (2.0 * selectedIndex / (count - 1));
+    final alignmentX = count <= 1
+        ? 0.0
+        : -1.0 + (2.0 * selectedIndex / (count - 1));
     final unselectedColor = dark
         ? ExaColors.darkTextPrimary.withValues(alpha: 0.88)
         : ExaColors.lightTextPrimary.withValues(alpha: 0.90);
@@ -2229,7 +2232,8 @@ Future<T?> showLiquidGlassPopupMenu<T>({
                           button: true,
                           selected: item.selected,
                           child: InkWell(
-                            onTap: () => Navigator.of(dialogContext).pop(item.value),
+                            onTap: () =>
+                                Navigator.of(dialogContext).pop(item.value),
                             child: Container(
                               constraints: const BoxConstraints(minHeight: 44),
                               padding: const EdgeInsetsDirectional.fromSTEB(
@@ -2259,15 +2263,16 @@ Future<T?> showLiquidGlassPopupMenu<T>({
                                       item.label,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
-                                      style: ExaTypography.body(
-                                        item.destructive
-                                            ? destructiveInk
-                                            : primaryInk,
-                                      ).copyWith(
-                                        fontWeight: item.selected
-                                            ? FontWeight.w500
-                                            : FontWeight.w400,
-                                      ),
+                                      style:
+                                          ExaTypography.body(
+                                            item.destructive
+                                                ? destructiveInk
+                                                : primaryInk,
+                                          ).copyWith(
+                                            fontWeight: item.selected
+                                                ? FontWeight.w500
+                                                : FontWeight.w400,
+                                          ),
                                     ),
                                   ),
                                   if (item.selected) ...[
@@ -2382,10 +2387,8 @@ class LiquidGlassBottomSheet extends StatelessWidget {
               const SizedBox(height: 26),
               Text(
                 title,
-                style: ExaTypography.appBarTitle(primaryInk).copyWith(
-                  fontSize: 18.5,
-                  fontWeight: FontWeight.w500,
-                ),
+                style: ExaTypography.appBarTitle(primaryInk)
+                    .copyWith(fontSize: 18.5, fontWeight: FontWeight.w500),
               ),
               if (message != null) ...[
                 const SizedBox(height: 10),
@@ -2487,33 +2490,6 @@ class LiquidGlassDialog extends StatelessWidget {
   }
 }
 
-Future<T?> showLiquidGlassDialog<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-}) => showGeneralDialog<T>(
-  context: context,
-  barrierDismissible: true,
-  barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-  barrierColor: Colors.black.withValues(alpha: 0.28),
-  transitionDuration: const Duration(milliseconds: 220),
-  pageBuilder: (dialogContext, _, _) => builder(dialogContext),
-  transitionBuilder: (context, animation, _, child) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    final curved = CurvedAnimation(
-      parent: animation,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
-    return FadeTransition(
-      opacity: curved,
-      child: ScaleTransition(
-        scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
-        child: child,
-      ),
-    );
-  },
-);
-
 /// Floating Liquid Glass snackbar replacing default Material snackbars.
 void showLiquidGlassSnackBar(
   BuildContext context,
@@ -2611,9 +2587,8 @@ class GlassProgressIndicator extends StatelessWidget {
             ),
             Text(
               percentText,
-              style: ExaTypography.cardSubtitle(secondaryInk).copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+              style: ExaTypography.cardSubtitle(secondaryInk)
+                  .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
             ),
           ],
         ),
@@ -2696,15 +2671,9 @@ class _GlassSkeletonState extends State<GlassSkeleton>
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final baseColor = dark
-        ? const Color(0xFF1A314D)
-        : const Color(0xFFD2E2F0);
-    final midColor = dark
-        ? const Color(0xFF28466B)
-        : const Color(0xFFE7F0F9);
-    final shineColor = dark
-        ? const Color(0xFF426E9F)
-        : const Color(0xFFFFFFFF);
+    final baseColor = dark ? const Color(0xFF1A314D) : const Color(0xFFD2E2F0);
+    final midColor = dark ? const Color(0xFF28466B) : const Color(0xFFE7F0F9);
+    final shineColor = dark ? const Color(0xFF426E9F) : const Color(0xFFFFFFFF);
 
     if (widget.isGrid) {
       final rows = (widget.itemCount / 2).ceil();
@@ -2790,7 +2759,9 @@ class _SkeletonBonesPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final sweep =
-        Curves.easeInOutSine.transform(animation.value) * 3.0 - 1.5 - phaseOffset;
+        Curves.easeInOutSine.transform(animation.value) * 3.0 -
+        1.5 -
+        phaseOffset;
     final paint = Paint()
       ..shader = LinearGradient(
         begin: Alignment(sweep - 1.2, -0.25),
@@ -2924,9 +2895,8 @@ class ErrorState extends StatelessWidget {
             const SizedBox(height: 10),
             Text(
               message!,
-              style: ExaTypography.cardSubtitle(secondaryInk).copyWith(
-                fontSize: 13.5,
-              ),
+              style: ExaTypography.cardSubtitle(secondaryInk)
+                  .copyWith(fontSize: 13.5),
             ),
           ],
           if (primaryLabel != null && onPrimary != null) ...[
@@ -2951,23 +2921,6 @@ class ErrorState extends StatelessWidget {
   }
 }
 
-/// Small circular theme-toggle glass button displaying moon (light) or sun (dark).
-class AppearanceIconButton extends StatelessWidget {
-  const AppearanceIconButton({super.key, required this.onPressed});
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return LiquidGlassIconButton(
-      icon: dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-      iconSize: 19,
-      tooltip: 'Appearance',
-      onPressed: onPressed,
-    );
-  }
-}
-
 /// Crisp radio indicator circle matching reference screen 19 (Appearance).
 class LiquidGlassRadio extends StatelessWidget {
   const LiquidGlassRadio({super.key, required this.selected});
@@ -2976,13 +2929,14 @@ class LiquidGlassRadio extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final strokeColor = dark
         ? Colors.white.withValues(alpha: 0.72)
         : const Color(0xFF334763);
     final activeFill = dark ? Colors.white : ExaColors.navy;
 
     return AnimatedContainer(
-      duration: ExaDurations.state,
+      duration: reduceMotion ? Duration.zero : ExaDurations.state,
       curve: Curves.easeOutCubic,
       width: 20,
       height: 20,
