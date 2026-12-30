@@ -97,7 +97,7 @@ jobs:
           DART_DEFINE_TRACK: ${{ inputs.dart_define_track || 'stable' }}
         run: |
           set -euo pipefail
-          shorebird account whoami >/dev/null
+          shorebird auth status
           echo "Shorebird CI authentication succeeded."
 
           APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
