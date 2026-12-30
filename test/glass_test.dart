@@ -171,6 +171,7 @@ void main() {
         theme: buildAppTheme(Brightness.dark),
         home: AdminScreen(
           apiClient: api,
+          authLinks: const Stream<Uri>.empty(),
           launchDashboard: (uri) async {
             launchedUri = uri;
             return true;
@@ -202,6 +203,7 @@ void main() {
         theme: buildAppTheme(Brightness.dark),
         home: AdminScreen(
           apiClient: api,
+          authLinks: const Stream<Uri>.empty(),
           launchDashboard: (_) async => false,
         ),
       ),
@@ -285,6 +287,7 @@ void main() {
         theme: buildAppTheme(Brightness.light),
         home: AdminScreen(
           apiClient: api,
+          authLinks: const Stream<Uri>.empty(),
           pickPdf: () async => PickedAdminPdf(
             name: 'Lecture_2.pdf',
             bytes: Uint8List.fromList('%PDF-1.4\n%%EOF'.codeUnits),

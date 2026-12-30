@@ -221,7 +221,7 @@ void main() {
         tester,
         '10-admin-web-dashboard-$mode.png',
         brightness,
-        const AdminScreen(),
+        const AdminScreen(authLinks: Stream<Uri>.empty()),
         pushed: true,
       );
 

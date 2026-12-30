@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/liquid_glass.dart';
 import '../../../app/theme.dart';
 import '../../admin/data/admin_api_client.dart';
+import '../../admin/data/admin_auth_links.dart';
 import '../models/catalog.dart';
 
 final Uri exaHubAdminDashboardUri = Uri(
@@ -30,12 +31,16 @@ class AdminScreen extends StatefulWidget {
     this.launchDashboard,
     this.pickPdf,
     this.authLinks,
+    this.initialAuthCallback,
+    this.linkCoordinator,
   });
 
   final AdminApiClient? apiClient;
   final AdminDashboardLauncher? launchDashboard;
   final AdminPdfPicker? pickPdf;
   final Stream<Uri>? authLinks;
+  final Uri? initialAuthCallback;
+  final AdminAuthLinkCoordinator? linkCoordinator;
 
   @override
   State<AdminScreen> createState() => _AdminScreenState();
@@ -55,6 +60,8 @@ class _AdminScreenState extends State<AdminScreen> {
   bool _busy = false;
   double? _uploadProgress;
   String? _errorMessage;
+  String? _correlationId;
+  AdminAuthStatus _authStatus = AdminAuthStatus.signedOut;
 
   _AdminTab _tab = _AdminTab.quickAdd;
 
@@ -85,12 +92,14 @@ class _AdminScreenState extends State<AdminScreen> {
   @override
   void initState() {
     super.initState();
+    widget.linkCoordinator?.setActiveAdminListener(true);
     _listenForAuthCallbacks();
     unawaited(_bootstrap());
   }
 
   @override
   void dispose() {
+    widget.linkCoordinator?.setActiveAdminListener(false);
     _linkSubscription?.cancel();
     _titleController.dispose();
     _academicYearController.dispose();
@@ -98,7 +107,9 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   void _listenForAuthCallbacks() {
-    final Stream<Uri>? stream = widget.authLinks ?? _safeAppLinksStream();
+    final Stream<Uri>? stream =
+        widget.authLinks ??
+        (widget.linkCoordinator == null ? _safeAppLinksStream() : null);
     if (stream == null) return;
     _linkSubscription = stream.listen(
       (uri) {
@@ -121,11 +132,26 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   Future<void> _bootstrap() async {
+    final initialCallback =
+        widget.initialAuthCallback ??
+        widget.linkCoordinator?.takePendingCallback();
+    if (initialCallback != null && isAdminAuthCallbackUri(initialCallback)) {
+      if (!mounted) return;
+      setState(() => _initializing = false);
+      await _completeSignIn(initialCallback);
+      return;
+    }
+
     final session = await _api.restoreSession();
     if (!mounted) return;
     setState(() {
       _session = session;
       _initializing = false;
+      _authStatus = session != null
+          ? AdminAuthStatus.authenticated
+          : _api.lastAuthStatus;
+      _errorMessage = session == null ? _api.lastAuthMessage : null;
+      _correlationId = null;
     });
     if (session != null) {
       await _refreshCatalog();
@@ -133,10 +159,12 @@ class _AdminScreenState extends State<AdminScreen> {
   }
 
   Future<void> _startSignIn() async {
-    if (_signingIn) return;
+    if (_signingIn || _authStatus == AdminAuthStatus.connecting) return;
     setState(() {
       _signingIn = true;
+      _authStatus = AdminAuthStatus.connecting;
       _errorMessage = null;
+      _correlationId = null;
     });
     try {
       final authorizeUri = await _api.buildMobileAuthorizeUrl();
@@ -144,44 +172,89 @@ class _AdminScreenState extends State<AdminScreen> {
           widget.launchDashboard ??
           (uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
       final opened = await launch(authorizeUri);
-      if (!opened && mounted) {
+      if (!mounted) return;
+      if (opened) {
         setState(() {
+          _signingIn = false;
+          _authStatus = AdminAuthStatus.waitingForBrowser;
+        });
+      } else {
+        await _api.cancelPendingSignIn();
+        if (!mounted) return;
+        setState(() {
+          _signingIn = false;
+          _authStatus = AdminAuthStatus.serverUnavailable;
           _errorMessage = 'Could not open sign-in in your browser. Try again.';
         });
       }
-    } on Object catch (error) {
+    } on AdminApiException catch (error) {
       if (mounted) {
         setState(() {
-          _errorMessage = error is AdminApiException
-              ? error.message
-              : 'Could not start sign-in. Try again.';
+          _signingIn = false;
+          _authStatus = error.authStatus;
+          _errorMessage = error.message;
+          _correlationId = error.correlationId;
         });
       }
-    } finally {
-      if (mounted) setState(() => _signingIn = false);
+    } on Object {
+      if (mounted) {
+        setState(() {
+          _signingIn = false;
+          _authStatus = AdminAuthStatus.serverUnavailable;
+          _errorMessage = 'Could not start sign-in. Try again.';
+        });
+      }
     }
   }
 
+  Future<void> _cancelWaitingForBrowser() async {
+    await _api.cancelPendingSignIn();
+    if (!mounted) return;
+    setState(() {
+      _signingIn = false;
+      _authStatus = AdminAuthStatus.canceled;
+      _errorMessage = 'GitHub sign-in was canceled.';
+      _correlationId = null;
+    });
+  }
+
   Future<void> _completeSignIn(Uri uri) async {
+    if (_authStatus == AdminAuthStatus.completing) return;
     setState(() {
       _signingIn = true;
+      _authStatus = AdminAuthStatus.completing;
       _errorMessage = null;
+      _correlationId = null;
     });
     try {
       final session = await _api.handleAuthCallback(uri);
       if (!mounted) return;
-      setState(() => _session = session);
+      setState(() {
+        _session = session;
+        _authStatus = AdminAuthStatus.authenticated;
+        _errorMessage = null;
+        _correlationId = null;
+        _signingIn = false;
+      });
+      showLiquidGlassSnackBar(context, 'Signed in as @${session.login}.');
       await _refreshCatalog();
     } on AdminApiException catch (error) {
       if (mounted) {
-        setState(() => _errorMessage = error.message);
+        setState(() {
+          _signingIn = false;
+          _authStatus = error.authStatus;
+          _errorMessage = error.message;
+          _correlationId = error.correlationId;
+        });
       }
     } on Object {
       if (mounted) {
-        setState(() => _errorMessage = 'Sign-in failed. Try again.');
+        setState(() {
+          _signingIn = false;
+          _authStatus = AdminAuthStatus.serverUnavailable;
+          _errorMessage = 'Sign-in failed. Try again.';
+        });
       }
-    } finally {
-      if (mounted) setState(() => _signingIn = false);
     }
   }
 
@@ -192,7 +265,9 @@ class _AdminScreenState extends State<AdminScreen> {
       _session = null;
       _catalog = null;
       _commitSha = null;
+      _authStatus = AdminAuthStatus.signedOut;
       _errorMessage = null;
+      _correlationId = null;
       _pickedPdf = null;
       _resetManagePath();
     });
@@ -243,9 +318,16 @@ class _AdminScreenState extends State<AdminScreen> {
       if (error.statusCode == 401) {
         await _signOut();
         if (!mounted) return;
-        setState(() => _errorMessage = 'Session expired. Sign in again.');
+        setState(() {
+          _authStatus = AdminAuthStatus.sessionExpired;
+          _errorMessage = 'Session expired. Sign in again.';
+          _correlationId = error.correlationId;
+        });
       } else {
-        setState(() => _errorMessage = error.message);
+        setState(() {
+          _errorMessage = error.message;
+          _correlationId = error.correlationId;
+        });
       }
     } on Object {
       if (mounted) {
@@ -1008,6 +1090,55 @@ class _AdminScreenState extends State<AdminScreen> {
 
   Widget _buildSignedOutView(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final statusBanner = switch (_authStatus) {
+      AdminAuthStatus.connecting => (
+        label: 'Connecting to ExaHub…',
+        color: scheme.primary,
+        isProgress: true,
+      ),
+      AdminAuthStatus.waitingForBrowser => (
+        label: 'Waiting for browser authentication. Finish signing in with GitHub and return to ExaHub.',
+        color: scheme.primary,
+        isProgress: false,
+      ),
+      AdminAuthStatus.completing => (
+        label: 'Completing authentication securely…',
+        color: scheme.primary,
+        isProgress: true,
+      ),
+      AdminAuthStatus.canceled => (
+        label: _errorMessage ?? 'Authentication was canceled.',
+        color: scheme.onSurfaceVariant,
+        isProgress: false,
+      ),
+      AdminAuthStatus.unauthorized => (
+        label: _errorMessage ?? 'This GitHub account is not authorized.',
+        color: scheme.error,
+        isProgress: false,
+      ),
+      AdminAuthStatus.sessionExpired => (
+        label: _errorMessage ?? 'Your session expired. Sign in again.',
+        color: scheme.error,
+        isProgress: false,
+      ),
+      AdminAuthStatus.networkUnavailable => (
+        label: _errorMessage ?? 'Network unavailable. Check your connection and try again.',
+        color: scheme.error,
+        isProgress: false,
+      ),
+      AdminAuthStatus.serverUnavailable => (
+        label: _errorMessage ?? 'Server is temporarily unavailable. Try again shortly.',
+        color: scheme.error,
+        isProgress: false,
+      ),
+      AdminAuthStatus.signedOut || AdminAuthStatus.authenticated => null,
+    };
+
+    final busySignIn =
+        _signingIn ||
+        _authStatus == AdminAuthStatus.connecting ||
+        _authStatus == AdminAuthStatus.completing;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         ExaSpacing.screenHorizontal,
@@ -1039,23 +1170,45 @@ class _AdminScreenState extends State<AdminScreen> {
                 'app. No personal access token is stored.',
                 style: ExaTypography.cardSubtitle(scheme.onSurfaceVariant),
               ),
-              if (_errorMessage != null) ...[
+              if (statusBanner != null) ...[
                 const SizedBox(height: 14),
+                if (statusBanner.isProgress) ...[
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: 8),
+                ],
                 Text(
-                  _errorMessage!,
-                  style: ExaTypography.cardSubtitle(scheme.error),
+                  statusBanner.label,
+                  style: ExaTypography.cardSubtitle(statusBanner.color),
                 ),
+                if (_correlationId != null && _correlationId!.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Ref: $_correlationId',
+                    style: ExaTypography.sectionLabel(scheme.onSurfaceVariant),
+                  ),
+                ],
               ],
             ],
           ),
         ),
         const SizedBox(height: 16),
         LiquidGlassButton(
-          label: 'Sign in with GitHub',
+          label: _authStatus == AdminAuthStatus.waitingForBrowser
+              ? 'Restart sign-in with GitHub'
+              : 'Sign in with GitHub',
           icon: Icons.login_rounded,
-          loading: _signingIn,
-          onPressed: _signingIn ? null : _startSignIn,
+          loading: busySignIn,
+          onPressed: busySignIn ? null : _startSignIn,
         ),
+        if (_authStatus == AdminAuthStatus.waitingForBrowser) ...[
+          const SizedBox(height: 10),
+          LiquidGlassButton(
+            label: 'Cancel sign-in',
+            icon: Icons.close_rounded,
+            style: LiquidGlassButtonStyle.secondary,
+            onPressed: _cancelWaitingForBrowser,
+          ),
+        ],
         const SizedBox(height: 10),
         LiquidGlassButton(
           label: 'Open web dashboard',

@@ -8,15 +8,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/catalog_tiles.dart';
 import '../../../app/liquid_glass.dart';
 import '../../../app/theme.dart';
+import '../../admin/data/admin_auth_links.dart';
 import '../data/catalog_service.dart';
 import '../models/catalog.dart';
 import 'admin_screen.dart';
 import 'pdf_viewer_screen.dart';
 
 class BrowseScreen extends StatefulWidget {
-  const BrowseScreen({super.key, this.catalogService});
+  const BrowseScreen({super.key, this.catalogService, this.authLinkCoordinator});
 
   final CatalogService? catalogService;
+  final AdminAuthLinkCoordinator? authLinkCoordinator;
 
   @override
   State<BrowseScreen> createState() => _BrowseScreenState();
@@ -73,8 +75,14 @@ class _BrowseScreenState extends State<BrowseScreen> {
     _titleTaps++;
     if (_titleTaps >= 5) {
       _titleTaps = 0;
-      await Navigator.of(context)
-          .push(buildGlassRoute<void>(builder: (_) => const AdminScreen()));
+      await Navigator.of(context).push(
+        buildGlassRoute<void>(
+          builder: (_) => AdminScreen(
+            authLinks: widget.authLinkCoordinator?.callbacks,
+            linkCoordinator: widget.authLinkCoordinator,
+          ),
+        ),
+      );
     }
   }
 

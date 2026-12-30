@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'app/theme.dart';
 import 'core/storage/retire_legacy_github_credentials.dart';
+import 'features/admin/data/admin_auth_links.dart';
+import 'features/catalog/presentation/admin_screen.dart';
 import 'features/catalog/presentation/browse_screen.dart';
 
 Future<void> main() async {
@@ -22,13 +26,20 @@ Future<void> main() async {
 }
 
 class ExaHubApp extends StatefulWidget {
-  const ExaHubApp({super.key});
+  const ExaHubApp({super.key, this.authLinkCoordinator});
+
+  final AdminAuthLinkCoordinator? authLinkCoordinator;
 
   @override
   State<ExaHubApp> createState() => _ExaHubAppState();
 }
 
 class _ExaHubAppState extends State<ExaHubApp> with WidgetsBindingObserver {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  late final AdminAuthLinkCoordinator _authLinks =
+      widget.authLinkCoordinator ?? AdminAuthLinkCoordinator();
+  late final bool _ownsAuthLinks = widget.authLinkCoordinator == null;
+
   bool _disableAnimations = WidgetsBinding
       .instance
       .platformDispatcher
@@ -39,6 +50,27 @@ class _ExaHubAppState extends State<ExaHubApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_authLinks.start(onNewRouteCallback: _openAdminForCallback));
+  }
+
+  void _openAdminForCallback(Uri uri) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final nav = _navigatorKey.currentState;
+      if (nav == null) return;
+      final pending = _authLinks.takePendingCallback() ?? uri;
+      unawaited(
+        nav.push(
+          buildGlassRoute<void>(
+            builder: (_) => AdminScreen(
+              initialAuthCallback: pending,
+              authLinks: _authLinks.callbacks,
+              linkCoordinator: _authLinks,
+            ),
+          ),
+        ),
+      );
+    });
   }
 
   @override
@@ -56,6 +88,7 @@ class _ExaHubAppState extends State<ExaHubApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_ownsAuthLinks) _authLinks.dispose();
     super.dispose();
   }
 
@@ -63,6 +96,7 @@ class _ExaHubAppState extends State<ExaHubApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
     valueListenable: appThemeMode,
     builder: (context, mode, _) => MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'ExaHub',
       debugShowCheckedModeBanner: false,
       themeMode: mode,
@@ -72,7 +106,7 @@ class _ExaHubAppState extends State<ExaHubApp> with WidgetsBindingObserver {
       themeAnimationCurve: ExaMotionCurves.state,
       theme: buildAppTheme(Brightness.light),
       darkTheme: buildAppTheme(Brightness.dark),
-      home: const BrowseScreen(),
+      home: BrowseScreen(authLinkCoordinator: _authLinks),
     ),
   );
 }

@@ -25,6 +25,21 @@ const String _permissionsKey = 'exahub.admin.session.permissions';
 const String _pendingStateKey = 'exahub.admin.oauth.state';
 const String _pendingVerifierKey = 'exahub.admin.oauth.verifier';
 
+enum AdminAuthStatus {
+  signedOut,
+  connecting,
+  waitingForBrowser,
+  completing,
+  canceled,
+  serverUnavailable,
+  sessionExpired,
+  unauthorized,
+  networkUnavailable,
+  authenticated,
+}
+
+enum _RefreshOutcome { refreshed, unauthorized, transientFailure }
+
 class AdminSession {
   const AdminSession({
     required this.accessToken,
@@ -97,14 +112,50 @@ class AdminApiException implements Exception {
     required this.code,
     required this.message,
     this.statusCode,
+    this.correlationId,
   });
 
   final String code;
   final String message;
   final int? statusCode;
+  final String? correlationId;
+
+  AdminAuthStatus get authStatus => mapAdminAuthStatus(code, statusCode);
 
   @override
   String toString() => message;
+}
+
+AdminAuthStatus mapAdminAuthStatus(String code, int? statusCode) {
+  switch (code) {
+    case 'provider_denied':
+      return AdminAuthStatus.canceled;
+    case 'not_authorized':
+    case 'forbidden':
+      return AdminAuthStatus.unauthorized;
+    case 'mobile_auth_store_unavailable':
+    case 'auth_unavailable':
+    case 'provider_unavailable':
+    case 'endpoint_missing':
+      return AdminAuthStatus.serverUnavailable;
+    case 'network_error':
+      return AdminAuthStatus.networkUnavailable;
+    case 'invalid_state':
+    case 'invalid_code':
+    case 'invalid_pkce':
+    case 'invalid_transaction':
+    case 'session_revoked':
+    case 'token_reuse_detected':
+    case 'invalid_refresh_token':
+    case 'unauthenticated':
+      return AdminAuthStatus.sessionExpired;
+  }
+  if (statusCode == 403) return AdminAuthStatus.unauthorized;
+  if (statusCode == 401) return AdminAuthStatus.sessionExpired;
+  if (statusCode == 503 || statusCode == 502 || statusCode == 504) {
+    return AdminAuthStatus.serverUnavailable;
+  }
+  return AdminAuthStatus.serverUnavailable;
 }
 
 bool isAdminAuthCallbackUri(Uri uri) =>
@@ -135,9 +186,17 @@ class AdminApiClient {
   AdminSession? _session;
   String? _pendingState;
   String? _pendingVerifier;
-  Future<bool>? _refreshInFlight;
+  String? _lastCompletedState;
+  Future<_RefreshOutcome>? _refreshInFlight;
+  int _sessionEpoch = 0;
 
   AdminSession? get currentSession => _session;
+
+  /// Last non-sensitive authentication status captured during restore/refresh.
+  AdminAuthStatus lastAuthStatus = AdminAuthStatus.signedOut;
+
+  /// Optional non-sensitive error message matching [lastAuthStatus].
+  String? lastAuthMessage;
 
   String _endpoint(String path) => '$baseUrl$path';
 
@@ -150,6 +209,8 @@ class AdminApiClient {
   }
 
   Future<AdminSession?> restoreSession() async {
+    lastAuthStatus = AdminAuthStatus.signedOut;
+    lastAuthMessage = null;
     try {
       final values = await Future.wait([
         _storage.read(key: _accessTokenKey),
@@ -169,11 +230,13 @@ class AdminApiClient {
       final expiresAt = int.tryParse(values[5] ?? '');
       final role = values[6] ?? 'owner';
       final permissionsRaw = values[7];
-      final permissions = permissionsRaw == null || permissionsRaw.isEmpty
-          ? const <String>[]
-          : (jsonDecode(permissionsRaw) as List<dynamic>)
-                .whereType<String>()
-                .toList(growable: false);
+      List<String> permissions = const [];
+      if (permissionsRaw != null && permissionsRaw.isNotEmpty) {
+        final decoded = jsonDecode(permissionsRaw);
+        if (decoded is List) {
+          permissions = decoded.whereType<String>().toList(growable: false);
+        }
+      }
       if (accessToken == null ||
           accessToken.isEmpty ||
           login == null ||
@@ -193,10 +256,15 @@ class AdminApiClient {
         permissions: permissions,
       );
       if (_session!.isExpired) {
-        final refreshed = await _refreshSession();
-        if (!refreshed) {
+        final outcome = await _refreshSession();
+        if (outcome == _RefreshOutcome.unauthorized) {
           await _clearLocalSession();
+          lastAuthStatus = AdminAuthStatus.sessionExpired;
+          lastAuthMessage = 'Your session expired. Sign in again.';
           return null;
+        }
+        if (outcome == _RefreshOutcome.transientFailure) {
+          return _session;
         }
       }
       final response = await _dio.get<Map<String, dynamic>>(
@@ -206,25 +274,73 @@ class AdminApiClient {
       final data = response.data;
       if (data == null || data['authenticated'] != true) {
         await _clearLocalSession();
+        lastAuthStatus = AdminAuthStatus.sessionExpired;
+        lastAuthMessage = 'Your session expired. Sign in again.';
         return null;
       }
+      _syncSessionFromServerPayload(data);
+      lastAuthStatus = AdminAuthStatus.authenticated;
       return _session;
     } on DioException catch (error) {
       final status = error.response?.statusCode;
       if (status == 401) {
-        final refreshed = await _refreshSession();
-        if (refreshed) return _session;
+        final outcome = await _refreshSession();
+        if (outcome == _RefreshOutcome.refreshed) {
+          lastAuthStatus = AdminAuthStatus.authenticated;
+          return _session;
+        }
+        if (outcome == _RefreshOutcome.transientFailure) {
+          return _session;
+        }
         await _clearLocalSession();
+        lastAuthStatus = AdminAuthStatus.sessionExpired;
+        lastAuthMessage = 'Your session expired. Sign in again.';
         return null;
       }
       if (status == 403) {
         await _clearLocalSession();
+        lastAuthStatus = AdminAuthStatus.unauthorized;
+        lastAuthMessage = 'This GitHub account is not authorized as an admin.';
         return null;
       }
+      final mapped = _mapDioError(
+        error,
+        fallback: 'Could not verify your session right now.',
+      );
+      lastAuthStatus = mapped.authStatus;
+      lastAuthMessage = mapped.message;
+      // Preserve stored credentials during temporary network or 503 outages.
       return _session;
     } on Object {
       return null;
     }
+  }
+
+  void _syncSessionFromServerPayload(Map<String, dynamic> data) {
+    final current = _session;
+    if (current == null) return;
+    final admin = data['admin'] as Map<String, dynamic>?;
+    final login = (admin?['login'] as String?) ?? current.login;
+    final id = (admin?['id'] as num?)?.toInt() ?? current.id;
+    final role = (data['role'] as String?) ?? current.role;
+    final sessionId = (data['sessionId'] as String?) ?? current.sessionId;
+    final expiresAt =
+        (data['expiresAt'] as num?)?.toInt() ?? current.expiresAtEpochSeconds;
+    final permissions =
+        (data['permissions'] as List<dynamic>?)
+            ?.whereType<String>()
+            .toList(growable: false) ??
+        current.permissions;
+    _session = AdminSession(
+      accessToken: current.accessToken,
+      refreshToken: current.refreshToken,
+      sessionId: sessionId,
+      id: id,
+      login: login,
+      expiresAtEpochSeconds: expiresAt,
+      role: role,
+      permissions: permissions,
+    );
   }
 
   Future<Uri> buildMobileAuthorizeUrl() async {
@@ -236,6 +352,7 @@ class AdminApiClient {
 
     _pendingState = state;
     _pendingVerifier = verifier;
+    _lastCompletedState = null;
     try {
       await Future.wait([
         _storage.write(key: _pendingStateKey, value: state),
@@ -254,6 +371,12 @@ class AdminApiClient {
     );
   }
 
+  Future<void> cancelPendingSignIn() async {
+    await _clearPendingOAuth();
+    lastAuthStatus = AdminAuthStatus.canceled;
+    lastAuthMessage = 'GitHub sign-in was canceled.';
+  }
+
   Future<AdminSession> handleAuthCallback(Uri uri) async {
     if (!isAdminAuthCallbackUri(uri)) {
       throw const AdminApiException(
@@ -262,11 +385,17 @@ class AdminApiClient {
       );
     }
 
+    final returnedState = uri.queryParameters['state'];
+    if (returnedState != null &&
+        returnedState == _lastCompletedState &&
+        _session != null) {
+      return _session!;
+    }
+
     final expectedState =
         _pendingState ?? await _storage.read(key: _pendingStateKey);
     final codeVerifier =
         _pendingVerifier ?? await _storage.read(key: _pendingVerifierKey);
-    final returnedState = uri.queryParameters['state'];
     await _clearPendingOAuth();
 
     if (expectedState == null ||
@@ -282,8 +411,12 @@ class AdminApiClient {
     if (errorCode != null && errorCode.isNotEmpty) {
       final msg = switch (errorCode) {
         'not_authorized' => 'This GitHub account is not authorized as an admin.',
-        'provider_denied' => 'GitHub sign-in was cancelled.',
+        'provider_denied' => 'GitHub sign-in was canceled.',
         'permission_scope' => 'Unexpected GitHub permission scope was returned.',
+        'mobile_auth_store_unavailable' =>
+          'Sign-in service is temporarily unavailable. Try again shortly.',
+        'provider_unavailable' =>
+          'GitHub sign-in is temporarily unavailable. Try again shortly.',
         _ => 'Sign-in could not be completed. Try again.',
       };
       throw AdminApiException(code: errorCode, message: msg);
@@ -300,16 +433,27 @@ class AdminApiClient {
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         _endpoint('/api/v1/auth/mobile/exchange'),
-        data: {'code': code, 'codeVerifier': codeVerifier},
+        data: {
+          'code': code,
+          'codeVerifier': codeVerifier,
+          'deviceLabel': 'ExaHub Android',
+        },
         options: Options(headers: {'Content-Type': 'application/json'}),
       );
-      return await _persistTokenResponse(response.data ?? const {});
+      final session = await _persistTokenResponse(
+        response.data ?? const {},
+        expectedEpoch: _sessionEpoch,
+      );
+      _lastCompletedState = expectedState;
+      lastAuthStatus = AdminAuthStatus.authenticated;
+      lastAuthMessage = null;
+      return session;
     } on DioException catch (error) {
       throw _mapDioError(error, fallback: 'Sign-in exchange failed.');
     }
   }
 
-  Future<bool> _refreshSession() async {
+  Future<_RefreshOutcome> _refreshSession() async {
     final active = _refreshInFlight;
     if (active != null) return active;
     final task = _performRefresh();
@@ -321,40 +465,90 @@ class AdminApiClient {
     }
   }
 
-  Future<bool> _performRefresh() async {
+  Future<_RefreshOutcome> _performRefresh() async {
     final refreshToken = _session?.refreshToken;
-    if (refreshToken == null || refreshToken.isEmpty) return false;
+    if (refreshToken == null || refreshToken.isEmpty) {
+      return _RefreshOutcome.unauthorized;
+    }
+    final epoch = _sessionEpoch;
     try {
       final response = await _dio.post<Map<String, dynamic>>(
         _endpoint('/api/v1/auth/mobile/refresh'),
         data: {'refreshToken': refreshToken},
         options: Options(headers: {'Content-Type': 'application/json'}),
       );
-      await _persistTokenResponse(response.data ?? const {});
-      return true;
+      if (epoch != _sessionEpoch) {
+        return _RefreshOutcome.unauthorized;
+      }
+      await _persistTokenResponse(
+        response.data ?? const {},
+        expectedEpoch: epoch,
+      );
+      return _RefreshOutcome.refreshed;
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 401 || status == 403) {
+        if (epoch == _sessionEpoch) {
+          await _clearLocalSession();
+          lastAuthStatus = status == 403
+              ? AdminAuthStatus.unauthorized
+              : AdminAuthStatus.sessionExpired;
+          lastAuthMessage = status == 403
+              ? 'This GitHub account is not authorized as an admin.'
+              : 'Your session expired. Sign in again.';
+        }
+        return _RefreshOutcome.unauthorized;
+      }
+      final mapped = _mapDioError(
+        error,
+        fallback: 'Could not refresh your session right now.',
+      );
+      lastAuthStatus = mapped.authStatus;
+      lastAuthMessage = mapped.message;
+      return _RefreshOutcome.transientFailure;
+    } on AdminApiException catch (error) {
+      lastAuthStatus = error.authStatus;
+      lastAuthMessage = error.message;
+      return _RefreshOutcome.unauthorized;
     } on Object {
-      await _clearLocalSession();
-      return false;
+      return _RefreshOutcome.transientFailure;
     }
   }
 
-  Future<AdminSession> _persistTokenResponse(Map<String, dynamic> data) async {
+  Future<AdminSession> _persistTokenResponse(
+    Map<String, dynamic> data, {
+    required int expectedEpoch,
+  }) async {
     final accessToken = data['accessToken'] as String?;
     final refreshToken = data['refreshToken'] as String?;
     final sessionId = data['sessionId'] as String?;
     final admin = data['admin'] as Map<String, dynamic>?;
-    final expiresAt = data['expiresAt'] as int?;
-    final id = admin?['id'] as int?;
+    final expiresAt = (data['expiresAt'] as num?)?.toInt();
+    final id = (admin?['id'] as num?)?.toInt();
     final login = admin?['login'] as String?;
     final role = (data['role'] as String?) ?? 'owner';
-    final permissions = (data['permissions'] as List<dynamic>?)
+    final permissions =
+        (data['permissions'] as List<dynamic>?)
             ?.whereType<String>()
             .toList(growable: false) ??
         const <String>[];
-    if (accessToken == null || id == null || login == null || expiresAt == null) {
+    if (accessToken == null ||
+        accessToken.isEmpty ||
+        id == null ||
+        login == null ||
+        login.isEmpty ||
+        expiresAt == null) {
       throw const AdminApiException(
         code: 'invalid_response',
         message: 'Server returned an incomplete sign-in response.',
+      );
+    }
+
+    if (expectedEpoch != _sessionEpoch) {
+      throw const AdminApiException(
+        code: 'session_revoked',
+        message: 'Sign-in was canceled or signed out.',
+        statusCode: 401,
       );
     }
 
@@ -389,21 +583,26 @@ class AdminApiClient {
 
   Future<void> signOut() async {
     final token = _session?.accessToken;
+    _sessionEpoch += 1;
     if (token != null && token.isNotEmpty) {
       try {
         await _dio.post<void>(
           _endpoint('/api/v1/auth/mobile/logout'),
-          options: Options(headers: _authHeaders()),
+          options: Options(headers: {'Authorization': 'Bearer $token'}),
         );
       } on Object {
         // Always clear local credentials even when offline.
       }
     }
     await _clearLocalSession();
+    lastAuthStatus = AdminAuthStatus.signedOut;
+    lastAuthMessage = null;
   }
 
   Future<void> _clearLocalSession() async {
+    _sessionEpoch += 1;
     _session = null;
+    _lastCompletedState = null;
     await _clearPendingOAuth();
     for (final key in [
       _accessTokenKey,
@@ -439,8 +638,11 @@ class AdminApiClient {
     try {
       return await request();
     } on DioException catch (error) {
-      if (error.response?.statusCode == 401 && await _refreshSession()) {
-        return await request();
+      if (error.response?.statusCode == 401) {
+        final outcome = await _refreshSession();
+        if (outcome == _RefreshOutcome.refreshed) {
+          return await request();
+        }
       }
       rethrow;
     }
@@ -691,11 +893,15 @@ class AdminApiClient {
     final body = error.response?.data;
     String code = 'request_failed';
     String message = fallback;
+    String? correlationId = error.response?.headers.value('x-correlation-id');
     if (body is Map<String, dynamic>) {
       final nested = body['error'];
       if (nested is Map<String, dynamic>) {
         if (nested['code'] is String) code = nested['code'] as String;
         if (nested['message'] is String) message = nested['message'] as String;
+        if (nested['correlationId'] is String) {
+          correlationId = nested['correlationId'] as String;
+        }
       }
     } else if (status == 404) {
       code = 'endpoint_missing';
@@ -704,12 +910,25 @@ class AdminApiClient {
     } else if (status == 401) {
       code = 'unauthenticated';
       message = 'Session expired. Sign in again.';
+    } else if (status == 403) {
+      code = 'forbidden';
+      message = 'This GitHub account is not authorized as an admin.';
+    } else if (status == 503 || status == 502 || status == 504) {
+      code = 'mobile_auth_store_unavailable';
+      message = 'Server is temporarily unavailable. Try again shortly.';
     } else if (error.type == DioExceptionType.connectionError ||
-        error.type == DioExceptionType.connectionTimeout) {
+        error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout) {
       code = 'network_error';
       message = 'Could not reach saoudi.online. Check your connection.';
     }
-    return AdminApiException(code: code, message: message, statusCode: status);
+    return AdminApiException(
+      code: code,
+      message: message,
+      statusCode: status,
+      correlationId: correlationId,
+    );
   }
 }
 

@@ -119,6 +119,9 @@ chrome-profile/
 # Coverage
 coverage/
 
+# Generated visual capture artifacts
+/artifacts/
+
 # Symbols
 app.*.symbols
 

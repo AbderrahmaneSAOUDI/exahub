@@ -2,6 +2,8 @@
 
 Companion mobile documentation for `exahub-admin/project-docs/phase-2.0-mobile-auth-and-authz.md`.
 
+> Status update: See [phase-2.0.1-mobile-auth-lifecycle.md](phase-2.0.1-mobile-auth-lifecycle.md) for cold/warm-start App Links coordination, transient-outage refresh preservation, and current production readiness (`BLOCKED` pending Neon `DATABASE_URL` and root `/.well-known/assetlinks.json`).
+
 ## Changes in `exahub`
 
 - Replaced custom scheme `exahub://admin-auth/callback` with verified HTTPS Android App Link:
