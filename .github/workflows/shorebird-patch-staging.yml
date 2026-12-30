@@ -170,7 +170,6 @@ jobs:
           ARGS=(
             --release-version="$RELEASE_VERSION"
             --track="$TARGET_TRACK"
-            --target-platform=android-arm64
           )
           if [ "$DART_DEFINE_TRACK" != "stable" ]; then
             ARGS+=("--dart-define=SHOREBIRD_TRACK=$DART_DEFINE_TRACK")
@@ -178,7 +177,7 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then
             ARGS+=(--dry-run)
           fi
-          shorebird patch android "${ARGS[@]}"
+          shorebird patch android "${ARGS[@]}" -- --target-platform=android-arm64
 
           PATCH_SIZE_INFO="N/A"
           if [ "$DRY_RUN" = "true" ]; then
