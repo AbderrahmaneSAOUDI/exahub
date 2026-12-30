@@ -97,11 +97,17 @@ jobs:
           DART_DEFINE_TRACK: ${{ inputs.dart_define_track || 'stable' }}
         run: |
           set -euo pipefail
-          shorebird auth status
-          echo "Shorebird CI authentication succeeded."
-
           APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
           VERSION=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | tr -d '\r')
+          echo "Verifying Shorebird CI auth and existing releases for $APP_ID ($VERSION)..."
+          RELEASES_JSON="$(shorebird releases list --app-id "$APP_ID" --json | awk '/^\{/{flag=1} flag')"
+          echo "Shorebird CI authentication succeeded."
+          EXISTING=$(printf '%s' "$RELEASES_JSON" | jq -r --arg v "$VERSION" '.data.releases // [] | map(select(.version == $v)) | length')
+          if [ "$EXISTING" != "0" ]; then
+            echo "::error::Release $VERSION already exists in Shorebird app $APP_ID. Bump pubspec.yaml before releasing."
+            exit 1
+          fi
+
           APP_PKG=$(grep -E 'applicationId\s*=' android/app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           SHOREBIRD_VER=$(shorebird --version | head -n1)
           FLUTTER_VER=$(flutter --version | head -n1)
@@ -114,13 +120,6 @@ jobs:
           echo "flutter_version=$FLUTTER_VER" >> "$GITHUB_OUTPUT"
           echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
           echo "dart_define_track=$DART_DEFINE_TRACK" >> "$GITHUB_OUTPUT"
-
-          echo "Checking existing releases for $APP_ID ($VERSION)..."
-          EXISTING=$(shorebird releases list --app-id "$APP_ID" --json | awk '/^\{/{flag=1} flag' | jq -r --arg v "$VERSION" '.data.releases // [] | map(select(.version == $v)) | length')
-          if [ "$EXISTING" != "0" ]; then
-            echo "::error::Release $VERSION already exists in Shorebird app $APP_ID. Bump pubspec.yaml before releasing."
-            exit 1
-          fi
 
       - name: Cache Gradle dependencies
         uses: actions/cache@v4

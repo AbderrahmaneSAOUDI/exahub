@@ -97,10 +97,16 @@ jobs:
           RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
           set -euo pipefail
-          shorebird auth status
-          echo "Shorebird CI authentication succeeded."
-
           APP_ID=$(grep -E '^app_id:' shorebird.yaml | awk '{print $2}' | tr -d '\r')
+          echo "Verifying Shorebird CI auth and release $RELEASE_VERSION for $APP_ID..."
+          RELEASES_JSON="$(shorebird releases list --app-id "$APP_ID" --json | awk '/^\{/{flag=1} flag')"
+          echo "Shorebird CI authentication succeeded."
+          MATCHES=$(printf '%s' "$RELEASES_JSON" | jq -r --arg v "$RELEASE_VERSION" '.data.releases // [] | map(select(.version == $v)) | length')
+          if [ "$MATCHES" = "0" ]; then
+            echo "::error::Release $RELEASE_VERSION does not exist in Shorebird app $APP_ID."
+            exit 1
+          fi
+
           SHOREBIRD_VER=$(shorebird --version | head -n1)
           FLUTTER_VER=$(flutter --version | head -n1)
           COMMIT_SHA=$(git rev-parse HEAD)
@@ -109,12 +115,6 @@ jobs:
           echo "shorebird_version=$SHOREBIRD_VER" >> "$GITHUB_OUTPUT"
           echo "flutter_version=$FLUTTER_VER" >> "$GITHUB_OUTPUT"
           echo "commit_sha=$COMMIT_SHA" >> "$GITHUB_OUTPUT"
-
-          MATCHES=$(shorebird releases list --app-id "$APP_ID" --json | awk '/^\{/{flag=1} flag' | jq -r --arg v "$RELEASE_VERSION" '.data.releases // [] | map(select(.version == $v)) | length')
-          if [ "$MATCHES" = "0" ]; then
-            echo "::error::Release $RELEASE_VERSION does not exist in Shorebird app $APP_ID."
-            exit 1
-          fi
 
       - name: Cache Gradle dependencies
         uses: actions/cache@v4
