@@ -146,18 +146,21 @@ jobs:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
           set -euo pipefail
-          EXTRA_ARGS=()
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            EXTRA_ARGS+=(--dry-run)
+            shorebird patch android \
+              --release-version="${{ inputs.release_version }}" \
+              --track="${{ inputs.track }}" \
+              --target-platform=android-arm64 \
+              --dry-run
+            LATEST_NUM="dry-run"
+          else
+            shorebird patch android \
+              --release-version="${{ inputs.release_version }}" \
+              --track="${{ inputs.track }}" \
+              --target-platform=android-arm64
+            shorebird patches list --app-id="${{ steps.meta.outputs.app_id }}" --release-version="${{ inputs.release_version }}" --json | awk '/^\{/{flag=1} flag' > /tmp/patches.json || echo '{"data":{"patches":[]}}' > /tmp/patches.json
+            LATEST_NUM=$(jq -r '(.data.patches // []) | map(.number) | max // "unknown"' /tmp/patches.json)
           fi
-          shorebird patch android \
-            --release-version="${{ inputs.release_version }}" \
-            --track="${{ inputs.track }}" \
-            --target-platform=android-arm64 \
-            "${EXTRA_ARGS[@]}"
-
-          shorebird patches list --app-id="${{ steps.meta.outputs.app_id }}" --release-version="${{ inputs.release_version }}" --json | awk '/^\{/{flag=1} flag' > /tmp/patches.json || echo '{"data":{"patches":[]}}' > /tmp/patches.json
-          LATEST_NUM=$(jq -r '(.data.patches // []) | map(.number) | max // "unknown"' /tmp/patches.json)
           echo "patch_number=$LATEST_NUM" >> "$GITHUB_OUTPUT"
 
           {

@@ -263,7 +263,9 @@ class _UpdatePanelSheet extends StatelessWidget {
                     state.updaterAvailable) ...[
                   const SizedBox(height: 12),
                   Text(
-                    'Automatic background updates are managed by Shorebird on the stable track.',
+                    state.track == 'stable'
+                        ? 'Automatic background updates are managed by Shorebird on the stable track.'
+                        : 'Native background updates check stable on launch. This build checks ${state.track}.',
                     style: ExaTypography.cardSubtitle(secondaryInk),
                   ),
                 ],
