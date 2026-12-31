@@ -310,15 +310,22 @@ class _CollabTeamTabState extends State<CollabTeamTab> {
                   DropdownButtonFormField<String>(
                     key: ValueKey('create_role_$_role'),
                     initialValue: _role,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Role'),
                     items: const [
                       DropdownMenuItem(
                         value: 'contributor',
-                        child: Text('Contributor (review required)'),
+                        child: Text(
+                          'Contributor (review required)',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       DropdownMenuItem(
                         value: 'editor',
-                        child: Text('Editor (direct publish + review)'),
+                        child: Text(
+                          'Editor (direct publish + review)',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ],
                     onChanged: (v) {
@@ -872,6 +879,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                             )
                             ? _managedBy
                             : null,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Managing administrator',
                         ),
@@ -881,6 +889,7 @@ class _ManageUserSheetState extends State<_ManageUserSheet> {
                               value: (m['id'] as num).toInt(),
                               child: Text(
                                 '${m['fullName'] ?? m['login']} (${m['role']})',
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                         ],

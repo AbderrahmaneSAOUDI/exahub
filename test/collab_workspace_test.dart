@@ -237,9 +237,7 @@ void main() {
     expect(find.text('Add scope'), findsOneWidget);
   });
 
-  testWidgets('CollabWorkspaceScreen renders all Owner section tabs with bounded constraints', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
+  testWidgets('CollabWorkspaceScreen renders all Owner section tabs without clipping across narrow widths and text scaling', (tester) async {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
@@ -262,20 +260,44 @@ void main() {
           ),
         ),
       );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: CollabWorkspaceScreen(
-          api: AdminApiClient(dio: fakeDio),
-          session: owner,
-          catalog: const Catalog(faculties: []),
-          onSignOut: () async {},
+
+    for (final width in [320.0, 360.0, 390.0]) {
+      tester.view.physicalSize = Size(width, 844);
+      tester.view.devicePixelRatio = 1.0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: Size(width, 844),
+              textScaler: TextScaler.linear(width == 320.0 ? 1.3 : 1.0),
+            ),
+            child: CollabWorkspaceScreen(
+              api: AdminApiClient(dio: fakeDio),
+              session: owner,
+              catalog: const Catalog(faculties: []),
+              onSignOut: () async {},
+            ),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    for (final label in ['Stats', 'Upload', 'Reviews', 'Deletions', 'Team']) {
-      expect(find.text(label), findsAtLeastNWidgets(1));
+      );
+      await tester.pumpAndSettle();
+
+      for (final label in ['Stats', 'Upload', 'Reviews', 'Deletions', 'Team']) {
+        final sem = find.bySemanticsLabel(label);
+        expect(sem, findsOneWidget, reason: '$label missing at width $width');
+        final rect = tester.getRect(sem);
+        expect(rect.left, greaterThanOrEqualTo(0), reason: '$label clipped left at $width');
+        expect(rect.right, lessThanOrEqualTo(width), reason: '$label clipped right at $width');
+        expect(rect.height, greaterThanOrEqualTo(48), reason: '$label touch target < 48dp at $width');
+      }
+      expect(tester.takeException(), isNull, reason: 'Exception at width $width');
     }
+
+    // Verify switching to Team tab actually renders Team Management content.
+    await tester.tap(find.bySemanticsLabel('Team'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add scope'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -286,6 +286,9 @@ class _CollabWorkspaceScreenState extends State<CollabWorkspaceScreen> {
       _WorkspaceSection.deletions,
       if (_canManageTeam) _WorkspaceSection.team,
     ];
+    final activeSection = sections.contains(_section)
+        ? _section
+        : _WorkspaceSection.dashboard;
 
     return LiquidGlassScaffold(
       ambientVariant: AmbientVariant.admin,
@@ -310,40 +313,6 @@ class _CollabWorkspaceScreenState extends State<CollabWorkspaceScreen> {
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              ExaSpacing.screenHorizontal,
-              8,
-              ExaSpacing.screenHorizontal,
-              6,
-            ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final minControlWidth = sections.length * 78.0;
-                final control = LiquidGlassSegmentedControl<_WorkspaceSection>(
-                  values: sections,
-                  selected: sections.contains(_section)
-                      ? _section
-                      : _WorkspaceSection.dashboard,
-                  label: (s) => switch (s) {
-                    _WorkspaceSection.dashboard => 'Stats',
-                    _WorkspaceSection.submit => 'Upload',
-                    _WorkspaceSection.submissions => 'Reviews',
-                    _WorkspaceSection.deletions => 'Deletions',
-                    _WorkspaceSection.team => 'Team',
-                  },
-                  onChanged: (s) => setState(() => _section = s),
-                );
-                if (constraints.maxWidth >= minControlWidth) {
-                  return control;
-                }
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SizedBox(width: minControlWidth, child: control),
-                );
-              },
-            ),
-          ),
           if (_loading)
             const Padding(
               padding: EdgeInsets.symmetric(
@@ -352,7 +321,7 @@ class _CollabWorkspaceScreenState extends State<CollabWorkspaceScreen> {
               child: LinearProgressIndicator(),
             ),
           Expanded(
-            child: switch (_section) {
+            child: switch (activeSection) {
               _WorkspaceSection.dashboard => CollabDashboardTab(
                 session: widget.session,
                 stats: _stats,
@@ -418,7 +387,194 @@ class _CollabWorkspaceScreenState extends State<CollabWorkspaceScreen> {
               ),
             },
           ),
+          _WorkspaceNavBar(
+            sections: sections,
+            selected: activeSection,
+            onChanged: (s) => setState(() => _section = s),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _WorkspaceNavBar extends StatelessWidget {
+  const _WorkspaceNavBar({
+    required this.sections,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<_WorkspaceSection> sections;
+  final _WorkspaceSection selected;
+  final ValueChanged<_WorkspaceSection> onChanged;
+
+  static IconData _iconFor(_WorkspaceSection section) => switch (section) {
+    _WorkspaceSection.dashboard => Icons.insights_rounded,
+    _WorkspaceSection.submit => Icons.upload_file_rounded,
+    _WorkspaceSection.submissions => Icons.fact_check_rounded,
+    _WorkspaceSection.deletions => Icons.delete_outline_rounded,
+    _WorkspaceSection.team => Icons.group_rounded,
+  };
+
+  static String _labelFor(_WorkspaceSection section) => switch (section) {
+    _WorkspaceSection.dashboard => 'Stats',
+    _WorkspaceSection.submit => 'Upload',
+    _WorkspaceSection.submissions => 'Reviews',
+    _WorkspaceSection.deletions => 'Deletions',
+    _WorkspaceSection.team => 'Team',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final selectedIndex = sections.indexOf(selected).clamp(0, sections.length - 1);
+    final count = sections.length;
+    final alignmentX = count <= 1 ? 0.0 : -1.0 + (2.0 * selectedIndex / (count - 1));
+    final textScale = MediaQuery.textScalerOf(context).scale(11.0);
+    final barHeight = (46.0 + textScale).clamp(60.0, 74.0);
+    final unselectedColor = dark
+        ? ExaColors.darkTextPrimary.withValues(alpha: 0.80)
+        : ExaColors.lightTextPrimary.withValues(alpha: 0.82);
+
+    return SafeArea(
+      top: false,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final horizontalPad = constraints.maxWidth < 360 ? 10.0 : 14.0;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(horizontalPad, 6, horizontalPad, 10),
+            child: LiquidGlassSurface(
+              variant: LiquidGlassVariant.control,
+              radius: ExaRadii.pill,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: SizedBox(
+                  height: barHeight,
+                  child: LayoutBuilder(
+                    builder: (context, inner) {
+                      final segmentWidth = count == 0
+                          ? inner.maxWidth
+                          : inner.maxWidth / count;
+                      return Stack(
+                        children: [
+                          if (count > 0)
+                            AnimatedAlign(
+                              alignment: AlignmentDirectional(alignmentX, 0),
+                              duration: reduceMotion
+                                  ? Duration.zero
+                                  : ExaDurations.segment,
+                              curve: Curves.easeOutQuart,
+                              child: SizedBox(
+                                width: segmentWidth,
+                                height: barHeight,
+                                child: const LiquidGlassSurface(
+                                  variant: LiquidGlassVariant.pillPrimary,
+                                  radius: ExaRadii.pill,
+                                  child: SizedBox.expand(),
+                                ),
+                              ),
+                            ),
+                          Row(
+                            children: [
+                              for (final section in sections)
+                                Expanded(
+                                  child: _WorkspaceNavItem(
+                                    icon: _iconFor(section),
+                                    label: _labelFor(section),
+                                    selected: section == selected,
+                                    unselectedColor: unselectedColor,
+                                    reduceMotion: reduceMotion,
+                                    onTap: () => onChanged(section),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _WorkspaceNavItem extends StatelessWidget {
+  const _WorkspaceNavItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.unselectedColor,
+    required this.reduceMotion,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final Color unselectedColor;
+  final bool reduceMotion;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? Colors.white : unselectedColor;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedSwitcher(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  child: Icon(
+                    icon,
+                    key: ValueKey('${label}_$selected'),
+                    size: 20,
+                    color: fg,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: AnimatedDefaultTextStyle(
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 180),
+                      style: TextStyle(
+                        fontFamily: ExaTypography.fontFamily,
+                        fontSize: 11,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        height: 1.15,
+                        letterSpacing: -0.1,
+                        color: fg,
+                      ),
+                      child: Text(label, maxLines: 1),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

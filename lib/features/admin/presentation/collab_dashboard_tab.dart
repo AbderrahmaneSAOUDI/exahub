@@ -240,38 +240,47 @@ class _StatsGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return GridView.count(
-      crossAxisCount: 3,
+    final scaler = MediaQuery.textScalerOf(context);
+    final tileHeight = (scaler.scale(19) * 1.2 + scaler.scale(12.5) * 1.3 + 28)
+        .clamp(76.0, 128.0);
+    return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 8,
-      crossAxisSpacing: 8,
-      childAspectRatio: 1.22,
-      children: [
-        for (final (label, value) in items)
-          LiquidGlassCard(
-            minHeight: 0,
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        mainAxisExtent: tileHeight,
+      ),
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final (label, value) = items[index];
+        return LiquidGlassCard(
+          minHeight: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
                   value,
                   style: ExaTypography.appBarTitle(scheme.onSurface),
                   maxLines: 1,
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  label,
-                  style: ExaTypography.cardSubtitle(scheme.onSurfaceVariant),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: ExaTypography.cardSubtitle(scheme.onSurfaceVariant),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+            ],
           ),
-      ],
+        );
+      },
     );
   }
 }
