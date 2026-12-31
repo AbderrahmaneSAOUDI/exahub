@@ -2676,6 +2676,8 @@ class _GlassSkeletonState extends State<GlassSkeleton>
     if (widget.isGrid) {
       final rows = (widget.itemCount / 2).ceil();
       return ListView.separated(
+        shrinkWrap: true,
+        primary: false,
         physics: const NeverScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(
           ExaSpacing.screenHorizontal,
@@ -2717,6 +2719,8 @@ class _GlassSkeletonState extends State<GlassSkeleton>
       );
     }
     return ListView.separated(
+      shrinkWrap: true,
+      primary: false,
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(
         ExaSpacing.screenHorizontal,

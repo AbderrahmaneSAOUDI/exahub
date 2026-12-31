@@ -310,27 +310,38 @@ class _CollabWorkspaceScreenState extends State<CollabWorkspaceScreen> {
       ),
       body: Column(
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          Padding(
             padding: const EdgeInsets.fromLTRB(
               ExaSpacing.screenHorizontal,
               8,
               ExaSpacing.screenHorizontal,
               6,
             ),
-            child: LiquidGlassSegmentedControl<_WorkspaceSection>(
-              values: sections,
-              selected: sections.contains(_section)
-                  ? _section
-                  : _WorkspaceSection.dashboard,
-              label: (s) => switch (s) {
-                _WorkspaceSection.dashboard => 'Stats',
-                _WorkspaceSection.submit => 'Upload',
-                _WorkspaceSection.submissions => 'Reviews',
-                _WorkspaceSection.deletions => 'Deletions',
-                _WorkspaceSection.team => 'Team',
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final minControlWidth = sections.length * 78.0;
+                final control = LiquidGlassSegmentedControl<_WorkspaceSection>(
+                  values: sections,
+                  selected: sections.contains(_section)
+                      ? _section
+                      : _WorkspaceSection.dashboard,
+                  label: (s) => switch (s) {
+                    _WorkspaceSection.dashboard => 'Stats',
+                    _WorkspaceSection.submit => 'Upload',
+                    _WorkspaceSection.submissions => 'Reviews',
+                    _WorkspaceSection.deletions => 'Deletions',
+                    _WorkspaceSection.team => 'Team',
+                  },
+                  onChanged: (s) => setState(() => _section = s),
+                );
+                if (constraints.maxWidth >= minControlWidth) {
+                  return control;
+                }
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(width: minControlWidth, child: control),
+                );
               },
-              onChanged: (s) => setState(() => _section = s),
             ),
           ),
           if (_loading)

@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:ExaHub/features/admin/data/admin_api_client.dart';
 import 'package:ExaHub/features/admin/presentation/collab_dashboard_tab.dart';
 import 'package:ExaHub/features/admin/presentation/collab_team_tab.dart';
+import 'package:ExaHub/features/admin/presentation/collab_workspace_screen.dart';
 import 'package:ExaHub/features/catalog/data/catalog_service.dart';
 import 'package:ExaHub/features/catalog/models/catalog.dart';
 import 'package:material_ui/material_ui.dart';
@@ -234,5 +235,47 @@ void main() {
     );
     expect(find.text('Science & Tech Faculty › Math & CS'), findsOneWidget);
     expect(find.text('Add scope'), findsOneWidget);
+  });
+
+  testWidgets('CollabWorkspaceScreen renders all Owner section tabs with bounded constraints', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const owner = AdminSession(
+      accessToken: 't',
+      id: 66388015,
+      login: 'owner',
+      expiresAtEpochSeconds: 9999999999,
+      role: 'owner',
+    );
+    final fakeDio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) => handler.resolve(
+            Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: <String, dynamic>{},
+            ),
+          ),
+        ),
+      );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CollabWorkspaceScreen(
+          api: AdminApiClient(dio: fakeDio),
+          session: owner,
+          catalog: const Catalog(faculties: []),
+          onSignOut: () async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final label in ['Stats', 'Upload', 'Reviews', 'Deletions', 'Team']) {
+      expect(find.text(label), findsAtLeastNWidgets(1));
+    }
+    expect(tester.takeException(), isNull);
   });
 }
