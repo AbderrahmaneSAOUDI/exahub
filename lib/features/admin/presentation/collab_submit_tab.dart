@@ -493,6 +493,7 @@ class _PickerField extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: DropdownButtonFormField<String>(
+        key: ValueKey('${label}_$safeValue'),
         initialValue: safeValue,
         isExpanded: true,
         decoration: InputDecoration(labelText: label),

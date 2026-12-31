@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:ExaHub/features/admin/data/admin_api_client.dart';
 import 'package:ExaHub/features/admin/presentation/collab_dashboard_tab.dart';
+import 'package:ExaHub/features/admin/presentation/collab_team_tab.dart';
 import 'package:ExaHub/features/catalog/data/catalog_service.dart';
+import 'package:ExaHub/features/catalog/models/catalog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -177,5 +179,60 @@ void main() {
     );
     expect(find.text('Global ecosystem (Owner)'), findsOneWidget);
     expect(find.text('View Audit Log'), findsOneWidget);
+  });
+
+  testWidgets('AcademicScopeSelector renders human-readable catalog names and emits added scopes', (tester) async {
+    final catalog = Catalog.fromJson({
+      'faculties': [
+        {
+          'id': 'fst',
+          'name': 'Science & Tech Faculty',
+          'departments': [
+            {
+              'id': 'mi',
+              'name': 'Math & CS',
+              'years': [
+                {
+                  'id': 'l1',
+                  'name': 'L1',
+                  'semesters': [
+                    {
+                      'id': 's1',
+                      'name': 'S1',
+                      'modules': [
+                        {'id': 'algo', 'name': 'Algorithms', 'exams': []},
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    var latest = <Map<String, dynamic>>[
+      {'facultyId': 'fst', 'departmentId': 'mi'},
+    ];
+    expect(
+      formatAcademicScopeReadable(latest.first, catalog),
+      'Science & Tech Faculty › Math & CS',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: AcademicScopeSelector(
+              catalog: catalog,
+              scopes: latest,
+              onChanged: (next) => latest = next,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Science & Tech Faculty › Math & CS'), findsOneWidget);
+    expect(find.text('Add scope'), findsOneWidget);
   });
 }

@@ -238,7 +238,9 @@ class _CollabWorkspaceScreenState extends State<CollabWorkspaceScreen> {
     String? status,
     bool? revokeSessions,
     bool? revokeInvitations,
+    List<String>? permissions,
     List<Map<String, dynamic>>? scopes,
+    int? managedBy,
   }) async {
     try {
       await widget.api.updateTeamUser(
@@ -246,7 +248,9 @@ class _CollabWorkspaceScreenState extends State<CollabWorkspaceScreen> {
         status: status,
         revokeSessions: revokeSessions,
         revokeInvitations: revokeInvitations,
+        permissions: permissions,
         scopes: scopes,
+        managedBy: managedBy,
       );
       if (mounted) {
         showLiquidGlassSnackBar(context, 'Account updated.');
@@ -393,6 +397,7 @@ class _CollabWorkspaceScreenState extends State<CollabWorkspaceScreen> {
               ),
               _WorkspaceSection.team => CollabTeamTab(
                 session: widget.session,
+                catalog: widget.catalog,
                 users: _team,
                 loading: _loading,
                 onRefresh: _refreshAll,

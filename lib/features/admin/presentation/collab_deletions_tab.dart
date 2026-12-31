@@ -208,6 +208,7 @@ class _CollabDeletionsTabState extends State<CollabDeletionsTab> {
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('del_$safeExamId'),
                     initialValue: safeExamId,
                     isExpanded: true,
                     decoration: const InputDecoration(
